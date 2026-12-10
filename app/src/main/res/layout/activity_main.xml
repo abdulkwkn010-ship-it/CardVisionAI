@@ -44,7 +44,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Automatic tapping: Not enabled"
+            android:text="Automatic tapping: Disabled until recognition is verified"
             android:textColor="#222222"
             android:textSize="16sp" />
         <Button
