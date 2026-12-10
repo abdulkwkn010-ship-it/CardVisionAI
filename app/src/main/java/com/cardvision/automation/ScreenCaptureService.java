@@ -146,8 +146,8 @@ public class ScreenCaptureService extends Service {
                 image = reader.acquireLatestImage();
                 if (image != null) {
                     long now = android.os.SystemClock.elapsedRealtime();
-                    // Analyze at most 4 frames per second; skip queued frames when analysis is busy.
-                    if (now - lastAnalysisTime >= 250) {
+                    // Analyze up to about 6-7 frames per second for quicker response.
+                    if (now - lastAnalysisTime >= 150) {
                         lastAnalysisTime = now;
                         FrameAnalyzer.MatchResult result = FrameProcessor.process(image);
                         Log.i(TAG, result.message + " Features matched: " + result.goodMatches);
@@ -157,7 +157,7 @@ public class ScreenCaptureService extends Service {
                         if (hasRecentCandidate && result.cardsFound
                                 && result.frameSignature != 0L
                                 && confirmedFrameSignature != 0L
-                                && Long.bitCount(result.frameSignature ^ confirmedFrameSignature) >= 8) {
+                                && Long.bitCount(result.frameSignature ^ confirmedFrameSignature) >= 6) {
                             hasRecentCandidate = false;
                             candidateStreak = 0;
                             lastMissTime = 0;
@@ -206,7 +206,7 @@ public class ScreenCaptureService extends Service {
                             long missDuration = now - lastMissTime;
                             boolean keepTarget = hasRecentCandidate
                                     && ((result.cardsFound && missDuration <= 700)
-                                    || (!result.cardsFound && missDuration <= 700));
+                                    || (!result.cardsFound && missDuration <= 300));
                             if (keepTarget) {
                                 TapAccessibilityService.showCandidateBoxes(lastBaseX, lastBaseY, lastBaseWidth, lastBaseHeight,
                                         lastCandidateX, lastCandidateY, lastCandidateWidth, lastCandidateHeight);
