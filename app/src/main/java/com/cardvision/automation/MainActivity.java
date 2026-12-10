@@ -1,6 +1,8 @@
 package com.cardvision.automation;
 
 import android.app.Activity;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.view.accessibility.AccessibilityManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.media.projection.MediaProjectionManager;
@@ -57,16 +59,26 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean isTapServiceEnabled() {
-        String enabledServices = Settings.Secure.getString(
-                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        if (TextUtils.isEmpty(enabledServices)) return false;
+        AccessibilityManager manager = (AccessibilityManager)
+                getSystemService(ACCESSIBILITY_SERVICE);
+        if (manager == null) return false;
 
-        ComponentName component = new ComponentName(this, TapAccessibilityService.class);
-        String expected = component.flattenToString();
-        TextUtils.SimpleStringSplitter splitter = new TextUtils.SimpleStringSplitter(':');
-        splitter.setString(enabledServices);
-        for (String service : splitter) {
-            if (expected.equalsIgnoreCase(service)) return true;
+        String expectedPackage = getPackageName();
+        String expectedClass = new ComponentName(
+                this, TapAccessibilityService.class).getClassName();
+
+        for (AccessibilityServiceInfo info :
+                manager.getEnabledAccessibilityServiceList(
+                        AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
+            if (info.getResolveInfo() == null
+                    || info.getResolveInfo().serviceInfo == null) continue;
+
+            String servicePackage = info.getResolveInfo().serviceInfo.packageName;
+            String serviceClass = info.getResolveInfo().serviceInfo.name;
+            if (expectedPackage.equals(servicePackage)
+                    && expectedClass.equals(serviceClass)) {
+                return true;
+            }
         }
         return false;
     }
@@ -74,11 +86,11 @@ public class MainActivity extends AppCompatActivity {
     private void updateAccessibilityStatus() {
         boolean enabled = isTapServiceEnabled();
         tappingStatus.setText(enabled
-                ? "Tap permission: Enabled"
-                : "Tap permission: Not enabled");
+                ? "Accessibility permission: Enabled"
+                : "Accessibility permission: Not enabled");
         enableAccessibilityButton.setText(enabled
-                ? "TAP PERMISSION ENABLED"
-                : "ENABLE TAP PERMISSION");
+                ? "ACCESSIBILITY PERMISSION ENABLED"
+                : "ENABLE ACCESSIBILITY PERMISSION");
     }
 
     private void requestCapture() {
