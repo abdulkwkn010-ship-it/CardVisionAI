@@ -148,11 +148,14 @@ public class ScreenCaptureService extends Service {
                 image = reader.acquireLatestImage();
                 if (image != null) {
                     long now = android.os.SystemClock.elapsedRealtime();
-                    // Analyze up to about 6-7 frames per second for quicker response.
-                    if (now - lastAnalysisTime >= 150) {
+                    // Allow up to 10 analysis attempts per second; actual rate depends on processing time.
+                    if (now - lastAnalysisTime >= 100) {
                         lastAnalysisTime = now;
+                        long analysisStarted = android.os.SystemClock.elapsedRealtime();
                         FrameAnalyzer.MatchResult result = FrameProcessor.process(image);
-                        Log.i(TAG, result.message + " Features matched: " + result.goodMatches);
+                        long analysisDuration = android.os.SystemClock.elapsedRealtime() - analysisStarted;
+                        Log.i(TAG, result.message + " Features matched: " + result.goodMatches
+                                + " Analysis time: " + analysisDuration + "ms");
                         updateCaptureNotification(result);
 
                         // Remove the previous round's highlight when the card layout changes.
