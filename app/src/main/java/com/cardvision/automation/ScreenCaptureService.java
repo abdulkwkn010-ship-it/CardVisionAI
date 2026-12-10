@@ -40,6 +40,8 @@ public class ScreenCaptureService extends Service {
     private int candidateStreak;
     private float pendingCandidateX;
     private float pendingCandidateY;
+    private float pendingBaseX;
+    private float pendingBaseY;
     private long lastAnalysisTime;
     private long lastCandidateTime;
     private long lastMissTime;
@@ -174,11 +176,17 @@ public class ScreenCaptureService extends Service {
                             float y = result.yourCardPoint.y;
                             float dx = x - pendingCandidateX;
                             float dy = y - pendingCandidateY;
+                            float baseDx = result.basePoint == null ? Float.MAX_VALUE : result.basePoint.x - pendingBaseX;
+                            float baseDy = result.basePoint == null ? Float.MAX_VALUE : result.basePoint.y - pendingBaseY;
                             boolean sameRegion = candidateStreak > 0
-                                    && dx * dx + dy * dy <= 55 * 55;
+                                    && result.basePoint != null
+                                    && dx * dx + dy * dy <= 55 * 55
+                                    && baseDx * baseDx + baseDy * baseDy <= 55 * 55;
                             candidateStreak = sameRegion ? candidateStreak + 1 : 1;
                             pendingCandidateX = x;
                             pendingCandidateY = y;
+                            pendingBaseX = result.basePoint.x;
+                            pendingBaseY = result.basePoint.y;
                             pendingCandidateWidth = result.candidateWidth;
                             pendingCandidateHeight = result.candidateHeight;
 
