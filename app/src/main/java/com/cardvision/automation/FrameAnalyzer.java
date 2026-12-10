@@ -43,12 +43,6 @@ public final class FrameAnalyzer {
                     PointF basePoint, PointF yourCardPoint,
                     float candidateWidth, float candidateHeight,
                     int goodMatches, String message) {
-            this.cardsFound = cardsFound;
-            this.candidateFound = candidateFound;
-            this.basePoint = basePoint;
-            this.yourCardPoint = yourCardPoint;
-            this.candidateWidth = candidateWidth;
-            this.candidateHeight = candidateHeight;
             this(cardsFound, candidateFound, basePoint, yourCardPoint,
                     candidateWidth, candidateHeight, goodMatches, message, 0L);
         }
