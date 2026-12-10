@@ -112,8 +112,10 @@ public final class FrameProcessor {
         long total = 0L;
         for (int gy = 0; gy < 8; gy++) {
             for (int gx = 0; gx < 8; gx++) {
-                int x = Math.min(bitmap.getWidth() - 1, (gx * 2 + 1) * bitmap.getWidth() / 16);
-                int y = Math.min(bitmap.getHeight() - 1, (gy * 2 + 1) * bitmap.getHeight() / 16);
+                int x = Math.min(bitmap.getWidth() - 1,
+                        Math.round((0.15f + gx * 0.10f) * bitmap.getWidth()));
+                int y = Math.min(bitmap.getHeight() - 1,
+                        Math.round((0.20f + gy * (0.60f / 7f)) * bitmap.getHeight()));
                 int pixel = bitmap.getPixel(x, y);
                 int gray = (((pixel >> 16) & 255) * 30
                         + ((pixel >> 8) & 255) * 59 + (pixel & 255) * 11) / 100;
