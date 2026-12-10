@@ -80,6 +80,7 @@ public final class FrameProcessor {
         try {
             Utils.bitmapToMat(sampled, rgba);
             FrameAnalyzer.MatchResult result = FrameAnalyzer.analyze(rgba);
+            long signature = computeCardFrameSignature(sampled);
 
             float scaleX = sourceWidth / (float) ANALYSIS_WIDTH;
             float scaleY = sourceHeight / (float) targetHeight;
@@ -95,11 +96,34 @@ public final class FrameProcessor {
                     basePoint, cardPoint,
                     result.candidateWidth * scaleX,
                     result.candidateHeight * scaleY,
-                    result.goodMatches, result.message);
+                    result.goodMatches, result.message, signature);
         } finally {
             rgba.release();
             sampled.recycle();
         }
+    }
+
+    // Coarse perceptual signature: a card transition changes many sampled cells.
+    private static long computeCardFrameSignature(Bitmap bitmap) {
+        int[] values = new int[64];
+        long hash = 0L;
+        long total = 0L;
+        for (int gy = 0; gy < 8; gy++) {
+            for (int gx = 0; gx < 8; gx++) {
+                int x = Math.min(bitmap.getWidth() - 1, (gx * 2 + 1) * bitmap.getWidth() / 16);
+                int y = Math.min(bitmap.getHeight() - 1, (gy * 2 + 1) * bitmap.getHeight() / 16);
+                int pixel = bitmap.getPixel(x, y);
+                int gray = (((pixel >> 16) & 255) * 30
+                        + ((pixel >> 8) & 255) * 59 + (pixel & 255) * 11) / 100;
+                values[gy * 8 + gx] = gray;
+                total += gray;
+            }
+        }
+        int mean = (int) (total / 64);
+        for (int i = 0; i < 64; i++) {
+            if (values[i] >= mean) hash |= (1L << i);
+        }
+        return hash;
     }
 
     private static FrameAnalyzer.MatchResult failure(String message) {
