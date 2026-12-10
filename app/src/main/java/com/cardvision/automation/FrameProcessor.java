@@ -94,6 +94,8 @@ public final class FrameProcessor {
             return new FrameAnalyzer.MatchResult(
                     result.cardsFound, result.candidateFound,
                     basePoint, cardPoint,
+                    result.baseCandidateWidth * scaleX,
+                    result.baseCandidateHeight * scaleY,
                     result.candidateWidth * scaleX,
                     result.candidateHeight * scaleY,
                     result.goodMatches, result.message, signature);
