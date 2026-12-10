@@ -200,7 +200,7 @@ public final class FrameAnalyzer {
             return new MatchResult(true, true, basePoint, cardPoint,
                     bestBase.bounds.width, bestBase.bounds.height,
                     r.width, r.height, comparisons,
-                    "Individual shared-symbol candidate found; verify manually.");
+                    "Individual shared-symbol candidate found; verify manually.", 0L);
 
         } catch (Exception e) {
             Log.e(TAG, "Symbol analysis failed.", e);
