@@ -46,6 +46,10 @@ public class ScreenCaptureService extends Service {
     private long confirmedFrameSignature;
     private float lastCandidateX;
     private float lastCandidateY;
+    private float lastBaseX;
+    private float lastBaseY;
+    private float lastBaseWidth;
+    private float lastBaseHeight;
     private float lastCandidateWidth;
     private float lastCandidateHeight;
     private float pendingCandidateWidth;
@@ -182,14 +186,18 @@ public class ScreenCaptureService extends Service {
                             if (candidateStreak >= 2) {
                                 lastCandidateX = x;
                                 lastCandidateY = y;
+                                lastBaseX = result.basePoint.x;
+                                lastBaseY = result.basePoint.y;
+                                lastBaseWidth = result.baseCandidateWidth;
+                                lastBaseHeight = result.baseCandidateHeight;
                                 lastCandidateWidth = pendingCandidateWidth;
                                 lastCandidateHeight = pendingCandidateHeight;
                                 lastCandidateTime = now;
                                 lastMissTime = 0;
                                 confirmedFrameSignature = result.frameSignature;
                                 hasRecentCandidate = true;
-                                TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY,
-                                        lastCandidateWidth, lastCandidateHeight);
+                                TapAccessibilityService.showCandidateBoxes(lastBaseX, lastBaseY, lastBaseWidth, lastBaseHeight,
+                                        lastCandidateX, lastCandidateY, lastCandidateWidth, lastCandidateHeight);
                             }
                         } else {
                             // A weak frame must not make a confirmed highlight flicker.
@@ -200,8 +208,8 @@ public class ScreenCaptureService extends Service {
                                     && ((result.cardsFound && missDuration <= 700)
                                     || (!result.cardsFound && missDuration <= 700));
                             if (keepTarget) {
-                                TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY,
-                                        lastCandidateWidth, lastCandidateHeight);
+                                TapAccessibilityService.showCandidateBoxes(lastBaseX, lastBaseY, lastBaseWidth, lastBaseHeight,
+                                        lastCandidateX, lastCandidateY, lastCandidateWidth, lastCandidateHeight);
                             } else {
                                 hasRecentCandidate = false;
                                 candidateStreak = 0;
