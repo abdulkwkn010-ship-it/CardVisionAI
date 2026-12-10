@@ -6,8 +6,6 @@ import android.util.Log;
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
 import org.opencv.core.Mat;
-import org.opencv.core.MatOfFloat;
-import org.opencv.core.MatOfInt;
 import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
 import org.opencv.core.Rect;
@@ -16,19 +14,17 @@ import org.opencv.core.Size;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
 /**
- * Symbol-level matcher for two circular cards.
- * It segments colored picture components inside each card and compares
- * each BASE symbol with each YOUR CARD symbol using shape and color.
+ * Symbol-level matcher: isolate colored objects on each card, then compare
+ * normalized symbol crops across rotations. No tapping is performed.
  */
 public final class FrameAnalyzer {
     private static final String TAG = "CardVision-Analyzer";
-    private static final double MIN_SHAPE_SCORE = 0.035;
-    private static final double MIN_COLOR_CORRELATION = 0.55;
+    private static final double MIN_TEMPLATE_SCORE = 0.82;
+    private static final double MIN_SCORE_GAP = 0.025;
 
     private FrameAnalyzer() {}
 
@@ -68,17 +64,12 @@ public final class FrameAnalyzer {
 
     private static final class Symbol {
         final Rect bounds;
-        final MatOfPoint contour;
-        final Mat colorHistogram;
-        Symbol(Rect bounds, MatOfPoint contour, Mat colorHistogram) {
+        final Mat normalized;
+        Symbol(Rect bounds, Mat normalized) {
             this.bounds = bounds;
-            this.contour = contour;
-            this.colorHistogram = colorHistogram;
+            this.normalized = normalized;
         }
-        void release() {
-            contour.release();
-            colorHistogram.release();
-        }
+        void release() { normalized.release(); }
     }
 
     public static MatchResult analyze(Mat rgbaFrame) {
@@ -132,61 +123,51 @@ public final class FrameAnalyzer {
             Core.bitwise_and(colorMask, baseMask, baseMask);
             Core.bitwise_and(colorMask, cardMask, cardMask);
 
-            baseSymbols = extractSymbols(hsv, baseMask);
-            cardSymbols = extractSymbols(hsv, cardMask);
-            if (baseSymbols.isEmpty() || cardSymbols.isEmpty()) {
+            baseSymbols = extractSymbols(rgb, baseMask);
+            cardSymbols = extractSymbols(rgb, cardMask);
+            if (baseSymbols.size() < 3 || cardSymbols.size() < 3) {
                 return new MatchResult(true, false, null, null, 0, 0, 0,
                         "Cards found; separating individual symbols.");
             }
 
-            double bestScore = Double.MAX_VALUE;
-            double secondScore = Double.MAX_VALUE;
+            double bestScore = -1;
+            double secondScore = -1;
             Symbol bestBase = null;
             Symbol bestCard = null;
             int comparisons = 0;
 
             for (Symbol b : baseSymbols) {
                 for (Symbol y : cardSymbols) {
-                    double shape = Imgproc.matchShapes(
-                            b.contour, y.contour,
-                            Imgproc.CONTOURS_MATCH_I1, 0);
-                    double color = histogramSimilarity(b.colorHistogram, y.colorHistogram);
+                    double score = rotationMatchScore(b.normalized, y.normalized);
                     comparisons++;
-                    if (!Double.isFinite(shape) || !Double.isFinite(color)) continue;
-                    if (shape > MIN_SHAPE_SCORE || color < MIN_COLOR_CORRELATION) continue;
-
-                    // Shape is the primary signal; color breaks ties between similar silhouettes.
-                    double score = shape + (1.0 - color) * 0.025;
-                    if (score < bestScore) {
+                    if (score > bestScore) {
                         secondScore = bestScore;
                         bestScore = score;
                         bestBase = b;
                         bestCard = y;
-                    } else if (score < secondScore) {
+                    } else if (score > secondScore) {
                         secondScore = score;
                     }
                 }
             }
 
-            if (bestCard == null) {
+            if (bestCard == null || bestScore < MIN_TEMPLATE_SCORE) {
                 return new MatchResult(true, false, null, null, 0, 0, comparisons,
-                        "Cards found; no confident symbol match yet.");
+                        "Cards found; no strong individual-symbol match yet.");
             }
-
-            // Reject ambiguous cases where two different pairs score almost equally.
-            if (secondScore < Double.MAX_VALUE && secondScore - bestScore < 0.0025) {
+            if (secondScore >= 0 && bestScore - secondScore < MIN_SCORE_GAP) {
                 return new MatchResult(true, false, null, null, 0, 0, comparisons,
-                        "Several similar symbols; waiting for a clearer match.");
+                        "Possible matches are too similar; waiting for a clearer frame.");
             }
 
             Rect r = bestCard.bounds;
-            PointF baseCenter = new PointF(
+            PointF basePoint = new PointF(
                     (float) (bestBase.bounds.x + bestBase.bounds.width / 2.0),
                     (float) (bestBase.bounds.y + bestBase.bounds.height / 2.0));
-            PointF cardCenter = new PointF(
+            PointF cardPoint = new PointF(
                     (float) (r.x + r.width / 2.0),
                     (float) (r.y + r.height / 2.0));
-            return new MatchResult(true, true, baseCenter, cardCenter,
+            return new MatchResult(true, true, basePoint, cardPoint,
                     r.width, r.height, comparisons,
                     "Individual shared-symbol candidate found; verify manually.");
 
@@ -207,7 +188,7 @@ public final class FrameAnalyzer {
         }
     }
 
-    private static List<Symbol> extractSymbols(Mat hsv, Mat mask) {
+    private static List<Symbol> extractSymbols(Mat rgb, Mat mask) {
         List<Symbol> symbols = new ArrayList<>();
         Mat labels = new Mat();
         Mat stats = new Mat();
@@ -232,25 +213,21 @@ public final class FrameAnalyzer {
 
                 List<MatOfPoint> contours = new ArrayList<>();
                 Mat contourInput = binary.clone();
-                Imgproc.findContours(contourInput, contours, new Mat(),
+                Mat hierarchy = new Mat();
+                Imgproc.findContours(contourInput, contours, hierarchy,
                         Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
                 contourInput.release();
-                if (contours.isEmpty()) {
-                    binary.release();
-                    continue;
-                }
-                MatOfPoint largest = contours.get(0);
-                for (MatOfPoint contour : contours) {
-                    if (Imgproc.contourArea(contour) > Imgproc.contourArea(largest)) {
-                        largest = contour;
-                    }
-                }
-                Mat hist = colorHistogram(hsv.submat(bounds), binary);
-                symbols.add(new Symbol(bounds, largest, hist));
-                for (MatOfPoint contour : contours) {
-                    if (contour != largest) contour.release();
-                }
+                hierarchy.release();
                 binary.release();
+                if (contours.isEmpty()) continue;
+                double contourArea = Imgproc.contourArea(contours.get(0));
+                for (MatOfPoint contour : contours) {
+                    contour.release();
+                }
+                if (contourArea < 25) continue;
+
+                Mat normalized = normalizeSymbol(rgb, bounds);
+                if (normalized != null) symbols.add(new Symbol(bounds, normalized));
             }
         } finally {
             labels.release();
@@ -260,38 +237,55 @@ public final class FrameAnalyzer {
         return symbols;
     }
 
-    private static double histogramSimilarity(Mat a, Mat b) {
-        double dot = 0;
-        double normA = 0;
-        double normB = 0;
-        for (int row = 0; row < a.rows(); row++) {
-            for (int col = 0; col < a.cols(); col++) {
-                double av = a.get(row, col)[0];
-                double bv = b.get(row, col)[0];
-                dot += av * bv;
-                normA += av * av;
-                normB += bv * bv;
-            }
+    private static Mat normalizeSymbol(Mat rgb, Rect bounds) {
+        int pad = Math.max(3, (int) (Math.max(bounds.width, bounds.height) * 0.18));
+        int x = Math.max(0, bounds.x - pad);
+        int y = Math.max(0, bounds.y - pad);
+        int right = Math.min(rgb.cols(), bounds.x + bounds.width + pad);
+        int bottom = Math.min(rgb.rows(), bounds.y + bounds.height + pad);
+        Mat crop = rgb.submat(new Rect(x, y, right - x, bottom - y));
+        Mat resized = new Mat();
+        Mat canvas = new Mat(64, 64, rgb.type(), new Scalar(255, 255, 255));
+        try {
+            double scale = 56.0 / Math.max(crop.cols(), crop.rows());
+            Size size = new Size(Math.max(1, Math.round(crop.cols() * scale)),
+                    Math.max(1, Math.round(crop.rows() * scale)));
+            Imgproc.resize(crop, resized, size);
+            int left = (64 - resized.cols()) / 2;
+            int top = (64 - resized.rows()) / 2;
+            Mat target = canvas.submat(new Rect(left, top, resized.cols(), resized.rows()));
+            resized.copyTo(target);
+            target.release();
+            Mat normalized = new Mat();
+            Imgproc.cvtColor(canvas, normalized, Imgproc.COLOR_RGB2GRAY);
+            return normalized;
+        } finally {
+            crop.release();
+            resized.release();
+            canvas.release();
         }
-        if (normA <= 0 || normB <= 0) return 0;
-        return dot / Math.sqrt(normA * normB);
     }
 
-    private static Mat colorHistogram(Mat hsvCrop, Mat mask) {
-        Mat hist = new Mat();
-        MatOfInt channels = new MatOfInt(0, 1);
-        MatOfInt histSize = new MatOfInt(18, 8);
-        MatOfFloat ranges = new MatOfFloat(0, 180, 0, 256);
-        try {
-            Imgproc.calcHist(Arrays.asList(hsvCrop), channels, mask, hist, histSize, ranges);
-            Core.normalize(hist, hist, 1, 0, Core.NORM_L1);
-            return hist;
-        } finally {
-            hsvCrop.release();
-            channels.release();
-            histSize.release();
-            ranges.release();
+    private static double rotationMatchScore(Mat a, Mat b) {
+        double best = -1;
+        Point center = new Point(32, 32);
+        for (int angle = 0; angle < 360; angle += 15) {
+            Mat rotation = Imgproc.getRotationMatrix2D(center, angle, 1.0);
+            Mat rotated = new Mat();
+            Mat result = new Mat();
+            try {
+                Imgproc.warpAffine(b, rotated, rotation, new Size(64, 64),
+                        Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(255));
+                Imgproc.matchTemplate(a, rotated, result, Imgproc.TM_CCOEFF_NORMED);
+                double score = result.get(0, 0)[0];
+                if (Double.isFinite(score) && score > best) best = score;
+            } finally {
+                rotation.release();
+                rotated.release();
+                result.release();
+            }
         }
+        return best;
     }
 
     private static Mat circleMask(Size size, Circle circle, double scale) {
