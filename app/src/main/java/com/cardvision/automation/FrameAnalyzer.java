@@ -68,15 +68,15 @@ public final class FrameAnalyzer {
 
     private static final class Symbol {
         final Rect bounds;
-        final Mat contourMask;
+        final MatOfPoint contour;
         final Mat colorHistogram;
-        Symbol(Rect bounds, Mat contourMask, Mat colorHistogram) {
+        Symbol(Rect bounds, MatOfPoint contour, Mat colorHistogram) {
             this.bounds = bounds;
-            this.contourMask = contourMask;
+            this.contour = contour;
             this.colorHistogram = colorHistogram;
         }
         void release() {
-            contourMask.release();
+            contour.release();
             colorHistogram.release();
         }
     }
@@ -88,6 +88,7 @@ public final class FrameAnalyzer {
         Mat blurred = new Mat();
         Mat circles = new Mat();
         Mat hsv = new Mat();
+        Mat rgb = new Mat();
         Mat colorMask = new Mat();
         Mat baseMask = new Mat();
         Mat cardMask = new Mat();
@@ -120,7 +121,8 @@ public final class FrameAnalyzer {
             Circle base = found.get(0);
             Circle card = found.get(found.size() - 1);
 
-            Imgproc.cvtColor(rgbaFrame, hsv, Imgproc.COLOR_RGBA2HSV);
+            Imgproc.cvtColor(rgbaFrame, rgb, Imgproc.COLOR_RGBA2RGB);
+            Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV);
             Core.inRange(hsv, new Scalar(0, 55, 65), new Scalar(180, 255, 255), colorMask);
             Imgproc.morphologyEx(colorMask, colorMask, Imgproc.MORPH_CLOSE,
                     Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(3, 3)));
@@ -146,10 +148,10 @@ public final class FrameAnalyzer {
             for (Symbol b : baseSymbols) {
                 for (Symbol y : cardSymbols) {
                     double shape = Imgproc.matchShapes(
-                            contourOf(b.contourMask), contourOf(y.contourMask),
+                            b.contour, y.contour,
                             Imgproc.CONTOURS_MATCH_I1, 0);
                     double color = Core.compareHist(
-                            b.colorHistogram, y.colorHistogram, Core.HISTCMP_CORREL);
+                            b.colorHistogram, y.colorHistogram, 0);
                     comparisons++;
                     if (!Double.isFinite(shape) || !Double.isFinite(color)) continue;
                     if (shape > MIN_SHAPE_SCORE || color < MIN_COLOR_CORRELATION) continue;
@@ -199,6 +201,7 @@ public final class FrameAnalyzer {
             blurred.release();
             circles.release();
             hsv.release();
+            rgb.release();
             colorMask.release();
             baseMask.release();
             cardMask.release();
@@ -258,17 +261,13 @@ public final class FrameAnalyzer {
         return symbols;
     }
 
-    private static MatOfPoint contourOf(MatOfPoint contour) {
-        return contour;
-    }
-
     private static Mat colorHistogram(Mat hsvCrop, Mat mask) {
         Mat hist = new Mat();
         MatOfInt channels = new MatOfInt(0, 1);
         MatOfInt histSize = new MatOfInt(18, 8);
         MatOfFloat ranges = new MatOfFloat(0, 180, 0, 256);
         try {
-            Core.calcHist(Arrays.asList(hsvCrop), channels, mask, hist, histSize, ranges);
+            Imgproc.calcHist(Arrays.asList(hsvCrop), channels, mask, hist, histSize, ranges);
             Core.normalize(hist, hist, 1, 0, Core.NORM_L1);
             return hist;
         } finally {
