@@ -96,7 +96,14 @@ public final class FrameAnalyzer {
             for (int i = 0; i < circles.cols(); i++) {
                 double[] c = circles.get(0, i);
                 if (c != null && c.length >= 3) {
-                    found.add(new Circle(new Point(c[0], c[1]), c[2]));
+                    // Ignore circular UI controls near the status bar and screen edges.
+                    boolean inGameArea = c[0] > rgbaFrame.cols() * 0.20
+                            && c[0] < rgbaFrame.cols() * 0.80
+                            && c[1] > rgbaFrame.rows() * 0.20
+                            && c[1] < rgbaFrame.rows() * 0.85;
+                    if (inGameArea) {
+                        found.add(new Circle(new Point(c[0], c[1]), c[2]));
+                    }
                 }
             }
 
@@ -130,11 +137,7 @@ public final class FrameAnalyzer {
             KeyPoint[] basePoints = baseKeypoints.toArray();
             KeyPoint[] cardPoints = cardKeypoints.toArray();
 
-            int bestCount = 0;
-            double bestX = 0;
-            double bestY = 0;
-            double bestDistance = Double.MAX_VALUE;
-
+            List<Point> matchedCardFeatures = new ArrayList<>();
             for (MatOfDMatch pair : pairs) {
                 DMatch[] candidates = pair.toArray();
                 if (candidates.length >= 2) {
@@ -147,29 +150,44 @@ public final class FrameAnalyzer {
                             && first.trainIdx < cardPoints.length
                             && first.queryIdx < basePoints.length) {
                         KeyPoint target = cardPoints[first.trainIdx];
-                        bestCount++;
-                        if (first.distance < bestDistance) {
-                            bestDistance = first.distance;
-                            bestX = target.pt.x;
-                            bestY = target.pt.y;
-                        }
+                        matchedCardFeatures.add(target.pt);
                     }
                 }
                 pair.release();
             }
 
-            boolean candidate = bestCount >= 4;
-            if (!candidate) {
-                return new MatchResult(true, false, null, null, bestCount,
-                        "Both cards located; no reliable shared-symbol candidate yet.");
+            // A shared icon should produce several nearby feature matches.
+            // Group matches spatially instead of choosing one arbitrary keypoint.
+            List<Point> bestCluster = new ArrayList<>();
+            for (Point anchor : matchedCardFeatures) {
+                List<Point> cluster = new ArrayList<>();
+                for (Point candidatePoint : matchedCardFeatures) {
+                    double dx = candidatePoint.x - anchor.x;
+                    double dy = candidatePoint.y - anchor.y;
+                    if (dx * dx + dy * dy <= 32 * 32) cluster.add(candidatePoint);
+                }
+                if (cluster.size() > bestCluster.size()) bestCluster = cluster;
             }
 
+            int bestCount = bestCluster.size();
+            if (bestCount < 4) {
+                return new MatchResult(true, false, null, null, bestCount,
+                        "Both cards located; no clustered shared-symbol candidate yet.");
+            }
+
+            double sumX = 0;
+            double sumY = 0;
+            for (Point point : bestCluster) {
+                sumX += point.x;
+                sumY += point.y;
+            }
             PointF basePoint = new PointF(
                     (float) base.center.x, (float) base.center.y);
-            PointF cardPoint = new PointF((float) bestX, (float) bestY);
+            PointF cardPoint = new PointF(
+                    (float) (sumX / bestCount), (float) (sumY / bestCount));
 
             return new MatchResult(true, true, basePoint, cardPoint, bestCount,
-                    "Possible match found. Verify before tapping.");
+                    "Possible shared-symbol region found. Verify before tapping.");
 
         } catch (Exception e) {
             Log.e(TAG, "Frame analysis failed.", e);
