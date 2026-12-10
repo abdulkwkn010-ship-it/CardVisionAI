@@ -128,7 +128,7 @@ public class ScreenCaptureService extends Service {
                 if (image != null) {
                     long now = android.os.SystemClock.elapsedRealtime();
                     // Analyze at most 3 frames per second to limit heat and battery use.
-                    if (now - lastAnalysisTime >= 250) {
+                    if (now - lastAnalysisTime >= 220) {
                         lastAnalysisTime = now;
                         FrameAnalyzer.MatchResult result = FrameProcessor.process(image);
                         Log.i(TAG, result.message + " Features matched: " + result.goodMatches);
@@ -140,7 +140,7 @@ public class ScreenCaptureService extends Service {
                             lastCandidateTime = now;
                             hasRecentCandidate = true;
                             TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY);
-                        } else if (hasRecentCandidate && now - lastCandidateTime <= 1800) {
+                        } else if (hasRecentCandidate && now - lastCandidateTime <= 1200) {
                             // Briefly retain the last candidate to prevent flicker between analyzed frames.
                             TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY);
                         } else {
@@ -171,7 +171,7 @@ public class ScreenCaptureService extends Service {
     private void updateCaptureNotification(FrameAnalyzer.MatchResult result) {
         String status;
         if (!result.cardsFound) status = "Looking for BASE and YOUR CARD";
-        else if (result.candidateFound || (hasRecentCandidate && android.os.SystemClock.elapsedRealtime() - lastCandidateTime <= 1800)) status = "Possible match highlighted - please verify";
+        else if (result.candidateFound || (hasRecentCandidate && android.os.SystemClock.elapsedRealtime() - lastCandidateTime <= 1200)) status = "Possible match highlighted - please verify";
         else status = "Cards located; searching for shared symbol";
         Notification notification = new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("CardVision AI is running")
