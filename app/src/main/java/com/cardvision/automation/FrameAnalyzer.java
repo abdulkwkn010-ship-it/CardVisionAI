@@ -176,7 +176,7 @@ public final class FrameAnalyzer {
             }
 
             int bestCount = bestCluster.size();
-            if (bestCount < 4) {
+            if (bestCount < 6) {
                 return new MatchResult(true, false, null, null, bestCount,
                         "Both cards located; no clustered shared-symbol candidate yet.");
             }
