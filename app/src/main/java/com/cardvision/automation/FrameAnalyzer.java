@@ -150,8 +150,7 @@ public final class FrameAnalyzer {
                     double shape = Imgproc.matchShapes(
                             b.contour, y.contour,
                             Imgproc.CONTOURS_MATCH_I1, 0);
-                    double color = Core.compareHist(
-                            b.colorHistogram, y.colorHistogram, 0);
+                    double color = histogramSimilarity(b.colorHistogram, y.colorHistogram);
                     comparisons++;
                     if (!Double.isFinite(shape) || !Double.isFinite(color)) continue;
                     if (shape > MIN_SHAPE_SCORE || color < MIN_COLOR_CORRELATION) continue;
@@ -259,6 +258,23 @@ public final class FrameAnalyzer {
             centroids.release();
         }
         return symbols;
+    }
+
+    private static double histogramSimilarity(Mat a, Mat b) {
+        double dot = 0;
+        double normA = 0;
+        double normB = 0;
+        for (int row = 0; row < a.rows(); row++) {
+            for (int col = 0; col < a.cols(); col++) {
+                double av = a.get(row, col)[0];
+                double bv = b.get(row, col)[0];
+                dot += av * bv;
+                normA += av * av;
+                normB += bv * bv;
+            }
+        }
+        if (normA <= 0 || normB <= 0) return 0;
+        return dot / Math.sqrt(normA * normB);
     }
 
     private static Mat colorHistogram(Mat hsvCrop, Mat mask) {
