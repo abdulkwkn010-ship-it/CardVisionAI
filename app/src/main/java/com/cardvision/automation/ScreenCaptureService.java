@@ -34,6 +34,7 @@ public class ScreenCaptureService extends Service {
     private ImageReader imageReader;
     private Handler handler;
     private int frameCount;
+    private long lastAnalysisTime;
     private boolean stopping;
 
     private final MediaProjection.Callback projectionCallback =
@@ -82,7 +83,7 @@ public class ScreenCaptureService extends Service {
         try {
             Notification notification = new Notification.Builder(this, CHANNEL_ID)
                     .setContentTitle("CardVision AI")
-                    .setContentText("Screen capture is active")
+                    .setContentText("Screen capture and visual analysis are active")
                     .setSmallIcon(android.R.drawable.ic_menu_camera)
                     .build();
 
@@ -122,13 +123,21 @@ public class ScreenCaptureService extends Service {
                 image = reader.acquireLatestImage();
                 if (image != null) {
                     frameCount++;
-                    if (frameCount == 1 || frameCount % 30 == 0) {
-                        Log.i(TAG, "Frame " + frameCount + " received ("
-                                + image.getWidth() + "x" + image.getHeight() + ")");
+                    long now = android.os.SystemClock.elapsedRealtime();
+                    // Analyze at most 3 frames per second to limit phone heat and battery use.
+                    if (now - lastAnalysisTime >= 333) {
+                        lastAnalysisTime = now;
+                        FrameAnalyzer.MatchResult result = FrameProcessor.process(image);
+                        Log.i(TAG, "Frame " + frameCount + ": " + result.message
+                                + " Features matched: " + result.goodMatches);
+                        if (result.candidateFound && result.yourCardPoint != null) {
+                            Log.i(TAG, "Candidate on YOUR CARD at x="
+                                    + result.yourCardPoint.x + ", y=" + result.yourCardPoint.y);
+                        }
                     }
                 }
             } catch (Exception e) {
-                Log.e(TAG, "Error reading screen frame.", e);
+                Log.e(TAG, "Error processing screen frame.", e);
             } finally {
                 if (image != null) image.close();
             }
