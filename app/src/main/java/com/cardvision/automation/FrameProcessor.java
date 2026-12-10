@@ -10,10 +10,10 @@ import org.opencv.core.Mat;
 
 import java.nio.ByteBuffer;
 
-/** Converts MediaProjection frames into OpenCV images for analysis. */
+/** Downsamples MediaProjection frames while reading them to avoid full-size copies. */
 public final class FrameProcessor {
     private static final String TAG = "CardVision-Frame";
-    private static final int MAX_WIDTH = 420;
+    private static final int ANALYSIS_WIDTH = 420;
     private static boolean openCvReady;
 
     private FrameProcessor() {}
@@ -29,83 +29,80 @@ public final class FrameProcessor {
 
     public static FrameAnalyzer.MatchResult process(Image image) {
         if (image == null) {
-            return new FrameAnalyzer.MatchResult(false, false, null, null, 0, 0, 0,
-                    "No frame received.");
+            return failure("No frame received.");
         }
         if (!initialize()) {
-            return new FrameAnalyzer.MatchResult(false, false, null, null, 0, 0, 0,
-                    "OpenCV initialization failed.");
+            return failure("OpenCV initialization failed.");
         }
 
         Image.Plane[] planes = image.getPlanes();
-        if (planes.length == 0) {
-            return new FrameAnalyzer.MatchResult(false, false, null, null, 0, 0, 0,
-                    "Frame has no pixel plane.");
-        }
+        if (planes.length == 0) return failure("Frame has no pixel plane.");
 
         Image.Plane plane = planes[0];
         ByteBuffer buffer = plane.getBuffer();
-        int width = image.getWidth();
-        int height = image.getHeight();
+        int sourceWidth = image.getWidth();
+        int sourceHeight = image.getHeight();
         int pixelStride = plane.getPixelStride();
         int rowStride = plane.getRowStride();
 
-        // Remove row padding; ImageReader commonly pads each row beyond width*4.
-        byte[] packedRgba = new byte[width * height * 4];
-        int rowPadding = rowStride - pixelStride * width;
-        byte[] padded = new byte[rowStride * height];
-        buffer.rewind();
-        int bytesToRead = Math.min(buffer.remaining(), padded.length);
-        buffer.get(padded, 0, bytesToRead);
+        // Sample directly from the original plane into a small bitmap.
+        // This avoids allocating/copying a full 1080p+ frame on every analysis.
+        int targetHeight = Math.max(1,
+                Math.round(sourceHeight * (ANALYSIS_WIDTH / (float) sourceWidth)));
+        byte[] sampledRgba = new byte[ANALYSIS_WIDTH * targetHeight * 4];
+        int start = buffer.position();
+        int limit = buffer.limit();
 
-        for (int y = 0; y < height; y++) {
-            int sourceRow = y * rowStride;
-            int targetRow = y * width * 4;
-            for (int x = 0; x < width; x++) {
-                int src = sourceRow + x * pixelStride;
+        for (int y = 0; y < targetHeight; y++) {
+            int sourceY = Math.min(sourceHeight - 1,
+                    (int) ((long) y * sourceHeight / targetHeight));
+            int sourceRow = start + sourceY * rowStride;
+            int targetRow = y * ANALYSIS_WIDTH * 4;
+            for (int x = 0; x < ANALYSIS_WIDTH; x++) {
+                int sourceX = Math.min(sourceWidth - 1,
+                        (int) ((long) x * sourceWidth / ANALYSIS_WIDTH));
+                int src = sourceRow + sourceX * pixelStride;
                 int dst = targetRow + x * 4;
-                if (src + 3 < padded.length) {
-                    packedRgba[dst] = padded[src];
-                    packedRgba[dst + 1] = padded[src + 1];
-                    packedRgba[dst + 2] = padded[src + 2];
-                    packedRgba[dst + 3] = padded[src + 3];
+                if (src >= 0 && src + 3 < limit) {
+                    sampledRgba[dst] = buffer.get(src);
+                    sampledRgba[dst + 1] = buffer.get(src + 1);
+                    sampledRgba[dst + 2] = buffer.get(src + 2);
+                    sampledRgba[dst + 3] = buffer.get(src + 3);
                 }
             }
         }
 
-        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(packedRgba));
-
-        int scaledHeight = Math.max(1, Math.round(height * (MAX_WIDTH / (float) width)));
-        Bitmap scaled = Bitmap.createScaledBitmap(bitmap, MAX_WIDTH, scaledHeight, true);
-        if (scaled != bitmap) bitmap.recycle();
+        Bitmap sampled = Bitmap.createBitmap(
+                ANALYSIS_WIDTH, targetHeight, Bitmap.Config.ARGB_8888);
+        sampled.copyPixelsFromBuffer(ByteBuffer.wrap(sampledRgba));
 
         Mat rgba = new Mat();
         try {
-            Utils.bitmapToMat(scaled, rgba);
-            FrameAnalyzer.MatchResult scaledResult = FrameAnalyzer.analyze(rgba);
+            Utils.bitmapToMat(sampled, rgba);
+            FrameAnalyzer.MatchResult result = FrameAnalyzer.analyze(rgba);
 
-            // Analyzer coordinates use the reduced image; accessibility taps need
-            // coordinates in the original display's pixel space.
-            float coordinateScale = width / (float) MAX_WIDTH;
-            android.graphics.PointF basePoint = scaledResult.basePoint == null ? null
+            float scaleX = sourceWidth / (float) ANALYSIS_WIDTH;
+            float scaleY = sourceHeight / (float) targetHeight;
+            android.graphics.PointF basePoint = result.basePoint == null ? null
                     : new android.graphics.PointF(
-                            scaledResult.basePoint.x * coordinateScale,
-                            scaledResult.basePoint.y * coordinateScale);
-            android.graphics.PointF cardPoint = scaledResult.yourCardPoint == null ? null
+                            result.basePoint.x * scaleX, result.basePoint.y * scaleY);
+            android.graphics.PointF cardPoint = result.yourCardPoint == null ? null
                     : new android.graphics.PointF(
-                            scaledResult.yourCardPoint.x * coordinateScale,
-                            scaledResult.yourCardPoint.y * coordinateScale);
+                            result.yourCardPoint.x * scaleX, result.yourCardPoint.y * scaleY);
 
             return new FrameAnalyzer.MatchResult(
-                    scaledResult.cardsFound, scaledResult.candidateFound,
+                    result.cardsFound, result.candidateFound,
                     basePoint, cardPoint,
-                    scaledResult.candidateWidth * coordinateScale,
-                    scaledResult.candidateHeight * coordinateScale,
-                    scaledResult.goodMatches, scaledResult.message);
+                    result.candidateWidth * scaleX,
+                    result.candidateHeight * scaleY,
+                    result.goodMatches, result.message);
         } finally {
             rgba.release();
-            scaled.recycle();
+            sampled.recycle();
         }
+    }
+
+    private static FrameAnalyzer.MatchResult failure(String message) {
+        return new FrameAnalyzer.MatchResult(false, false, null, null, 0, 0, 0, message);
     }
 }
