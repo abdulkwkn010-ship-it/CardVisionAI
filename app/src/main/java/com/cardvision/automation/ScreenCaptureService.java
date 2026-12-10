@@ -213,7 +213,7 @@ public class ScreenCaptureService extends Service {
                             if (lastMissTime == 0) lastMissTime = now;
                             long missDuration = now - lastMissTime;
                             boolean keepTarget = hasRecentCandidate
-                                    && ((result.cardsFound && missDuration <= 700)
+                                    && ((result.cardsFound && missDuration <= 300)
                                     || (!result.cardsFound && missDuration <= 300));
                             if (keepTarget) {
                                 TapAccessibilityService.showCandidateBoxes(lastBaseX, lastBaseY, lastBaseWidth, lastBaseHeight,
