@@ -157,6 +157,11 @@ public class ScreenCaptureService extends Service {
                             hasRecentCandidate = false;
                             candidateStreak = 0;
                             lastMissTime = 0;
+                            // Rebase the signature immediately. Without this, every frame
+                            // of the new round is compared with the OLD round signature,
+                            // repeatedly resetting candidateStreak so a valid match can
+                            // almost never reach the two-frame confirmation threshold.
+                            confirmedFrameSignature = result.frameSignature;
                             TapAccessibilityService.hideCandidateBox();
                         }
 
