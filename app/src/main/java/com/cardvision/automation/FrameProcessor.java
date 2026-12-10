@@ -13,7 +13,7 @@ import java.nio.ByteBuffer;
 /** Converts MediaProjection frames into OpenCV images for analysis. */
 public final class FrameProcessor {
     private static final String TAG = "CardVision-Frame";
-    private static final int MAX_WIDTH = 540;
+    private static final int MAX_WIDTH = 480;
     private static boolean openCvReady;
 
     private FrameProcessor() {}
