@@ -58,9 +58,11 @@ public class TapAccessibilityService extends AccessibilityService {
     }
 
     /** Draws a visible box around a suspected match; it never taps the screen. */
-    public static void showCandidateBox(float x, float y, float width, float height) {
+    public static void showCandidateBoxes(float baseX, float baseY, float baseWidth, float baseHeight,
+                                          float cardX, float cardY, float cardWidth, float cardHeight) {
         if (instance == null) return;
-        instance.mainHandler.post(() -> instance.showOverlayOnMainThread(x, y, width, height));
+        instance.mainHandler.post(() -> instance.showOverlayOnMainThread(
+                baseX, baseY, baseWidth, baseHeight, cardX, cardY, cardWidth, cardHeight));
     }
 
     /** Removes the candidate box when no match is currently detected. */
@@ -69,7 +71,8 @@ public class TapAccessibilityService extends AccessibilityService {
         instance.mainHandler.post(instance::removeOverlayOnMainThread);
     }
 
-    private void showOverlayOnMainThread(float x, float y, float width, float height) {
+    private void showOverlayOnMainThread(float baseX, float baseY, float baseWidth, float baseHeight,
+                                         float cardX, float cardY, float cardWidth, float cardHeight) {
         if (windowManager == null) return;
         if (overlay == null) {
             overlay = new CandidateOverlayView(this);
@@ -92,7 +95,7 @@ public class TapAccessibilityService extends AccessibilityService {
                 return;
             }
         }
-        overlay.setCandidate(x, y, width, height);
+        overlay.setCandidates(baseX, baseY, baseWidth, baseHeight, cardX, cardY, cardWidth, cardHeight);
     }
 
     private void removeOverlayOnMainThread() {
@@ -111,10 +114,8 @@ public class TapAccessibilityService extends AccessibilityService {
         private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float padding;
-        private float centerX;
-        private float centerY;
-        private float boxWidth;
-        private float boxHeight;
+        private float baseX, baseY, baseWidth, baseHeight;
+        private float cardX, cardY, cardWidth, cardHeight;
 
         CandidateOverlayView(TapAccessibilityService context) {
             super(context);
@@ -133,26 +134,33 @@ public class TapAccessibilityService extends AccessibilityService {
             textPaint.setFakeBoldText(true);
         }
 
-        void setCandidate(float x, float y, float width, float height) {
-            centerX = x;
-            centerY = y;
-            boxWidth = Math.max(18, width) + padding * 2;
-            boxHeight = Math.max(18, height) + padding * 2;
+        void setCandidates(float bx, float by, float bw, float bh,
+                           float cx, float cy, float cw, float ch) {
+            baseX = bx; baseY = by;
+            baseWidth = Math.max(18, bw) + padding * 2;
+            baseHeight = Math.max(18, bh) + padding * 2;
+            cardX = cx; cardY = cy;
+            cardWidth = Math.max(18, cw) + padding * 2;
+            cardHeight = Math.max(18, ch) + padding * 2;
             invalidate();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            RectF rect = new RectF(centerX - boxWidth / 2f, centerY - boxHeight / 2f,
-                    centerX + boxWidth / 2f, centerY + boxHeight / 2f);
+            drawMatchBox(canvas, baseX, baseY, baseWidth, baseHeight);
+            drawMatchBox(canvas, cardX, cardY, cardWidth, cardHeight);
+        }
+
+        private void drawMatchBox(Canvas canvas, float x, float y, float width, float height) {
+            RectF rect = new RectF(x - width / 2f, y - height / 2f,
+                    x + width / 2f, y + height / 2f);
             canvas.drawRoundRect(rect, 12, 12, boxPaint);
             float labelWidth = textPaint.measureText("MATCH") + 12;
             RectF label = new RectF(rect.left, rect.top - 23,
                     rect.left + labelWidth, rect.top);
             canvas.drawRoundRect(label, 6, 6, labelPaint);
-            canvas.drawText("MATCH", label.left + 6,
-                    label.bottom - 6, textPaint);
+            canvas.drawText("MATCH", label.left + 6, label.bottom - 6, textPaint);
         }
     }
 }
