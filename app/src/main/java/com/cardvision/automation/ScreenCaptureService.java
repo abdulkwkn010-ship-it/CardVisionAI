@@ -35,6 +35,10 @@ public class ScreenCaptureService extends Service {
     private ImageReader imageReader;
     private Handler handler;
     private long lastAnalysisTime;
+    private long lastCandidateTime;
+    private float lastCandidateX;
+    private float lastCandidateY;
+    private boolean hasRecentCandidate;
     private boolean stopping;
 
     private final MediaProjection.Callback projectionCallback =
@@ -124,16 +128,23 @@ public class ScreenCaptureService extends Service {
                 if (image != null) {
                     long now = android.os.SystemClock.elapsedRealtime();
                     // Analyze at most 3 frames per second to limit heat and battery use.
-                    if (now - lastAnalysisTime >= 333) {
+                    if (now - lastAnalysisTime >= 250) {
                         lastAnalysisTime = now;
                         FrameAnalyzer.MatchResult result = FrameProcessor.process(image);
                         Log.i(TAG, result.message + " Features matched: " + result.goodMatches);
                         updateCaptureNotification(result);
 
                         if (result.candidateFound && result.yourCardPoint != null) {
-                            TapAccessibilityService.showCandidateBox(
-                                    result.yourCardPoint.x, result.yourCardPoint.y);
+                            lastCandidateX = result.yourCardPoint.x;
+                            lastCandidateY = result.yourCardPoint.y;
+                            lastCandidateTime = now;
+                            hasRecentCandidate = true;
+                            TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY);
+                        } else if (hasRecentCandidate && now - lastCandidateTime <= 1800) {
+                            // Briefly retain the last candidate to prevent flicker between analyzed frames.
+                            TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY);
                         } else {
+                            hasRecentCandidate = false;
                             TapAccessibilityService.hideCandidateBox();
                         }
                     }
@@ -160,7 +171,7 @@ public class ScreenCaptureService extends Service {
     private void updateCaptureNotification(FrameAnalyzer.MatchResult result) {
         String status;
         if (!result.cardsFound) status = "Looking for BASE and YOUR CARD";
-        else if (result.candidateFound) status = "Possible match boxed - please verify";
+        else if (result.candidateFound || (hasRecentCandidate && android.os.SystemClock.elapsedRealtime() - lastCandidateTime <= 1800)) status = "Possible match highlighted - please verify";
         else status = "Cards located; searching for shared symbol";
         Notification notification = new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("CardVision AI is running")
@@ -183,6 +194,7 @@ public class ScreenCaptureService extends Service {
     private void stopCapture(boolean stopProjection) {
         if (stopping) return;
         stopping = true;
+        hasRecentCandidate = false;
         TapAccessibilityService.hideCandidateBox();
 
         if (virtualDisplay != null) {
