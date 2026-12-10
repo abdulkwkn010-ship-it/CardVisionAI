@@ -58,9 +58,9 @@ public class TapAccessibilityService extends AccessibilityService {
     }
 
     /** Draws a visible box around a suspected match; it never taps the screen. */
-    public static void showCandidateBox(float x, float y) {
+    public static void showCandidateBox(float x, float y, float width, float height) {
         if (instance == null) return;
-        instance.mainHandler.post(() -> instance.showOverlayOnMainThread(x, y));
+        instance.mainHandler.post(() -> instance.showOverlayOnMainThread(x, y, width, height));
     }
 
     /** Removes the candidate box when no match is currently detected. */
@@ -69,7 +69,7 @@ public class TapAccessibilityService extends AccessibilityService {
         instance.mainHandler.post(instance::removeOverlayOnMainThread);
     }
 
-    private void showOverlayOnMainThread(float x, float y) {
+    private void showOverlayOnMainThread(float x, float y, float width, float height) {
         if (windowManager == null) return;
         if (overlay == null) {
             overlay = new CandidateOverlayView(this);
@@ -92,7 +92,7 @@ public class TapAccessibilityService extends AccessibilityService {
                 return;
             }
         }
-        overlay.setCandidate(x, y);
+        overlay.setCandidate(x, y, width, height);
     }
 
     private void removeOverlayOnMainThread() {
@@ -110,15 +110,17 @@ public class TapAccessibilityService extends AccessibilityService {
         private final Paint boxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final float boxSize;
+        private final float padding;
         private float centerX;
         private float centerY;
+        private float boxWidth;
+        private float boxHeight;
 
         CandidateOverlayView(TapAccessibilityService context) {
             super(context);
             setWillNotDraw(false);
-            boxSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
-                    38, getResources().getDisplayMetrics());
+            padding = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
+                    4, getResources().getDisplayMetrics());
             boxPaint.setColor(0xFFFF9800);
             boxPaint.setStyle(Paint.Style.STROKE);
             boxPaint.setStrokeWidth(TypedValue.applyDimension(
@@ -131,24 +133,25 @@ public class TapAccessibilityService extends AccessibilityService {
             textPaint.setFakeBoldText(true);
         }
 
-        void setCandidate(float x, float y) {
+        void setCandidate(float x, float y, float width, float height) {
             centerX = x;
             centerY = y;
+            boxWidth = Math.max(18, width) + padding * 2;
+            boxHeight = Math.max(18, height) + padding * 2;
             invalidate();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float half = boxSize / 2f;
-            RectF rect = new RectF(centerX - half, centerY - half,
-                    centerX + half, centerY + half);
+            RectF rect = new RectF(centerX - boxWidth / 2f, centerY - boxHeight / 2f,
+                    centerX + boxWidth / 2f, centerY + boxHeight / 2f);
             canvas.drawRoundRect(rect, 12, 12, boxPaint);
-            float labelWidth = textPaint.measureText("CHECK MATCH") + 14;
+            float labelWidth = textPaint.measureText("MATCH") + 12;
             RectF label = new RectF(rect.left, rect.top - 23,
                     rect.left + labelWidth, rect.top);
             canvas.drawRoundRect(label, 6, 6, labelPaint);
-            canvas.drawText("CHECK MATCH", label.left + 7,
+            canvas.drawText("MATCH", label.left + 6,
                     label.bottom - 6, textPaint);
         }
     }
