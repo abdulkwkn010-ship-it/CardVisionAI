@@ -338,14 +338,23 @@ public final class FrameAnalyzer {
     private static double rotationMatchScore(Symbol a, Symbol b) {
         double best = -1;
         Mat result = new Mat();
+        Point center = new Point(32, 32);
         try {
-            for (Mat rotated : b.rotated) {
-                Imgproc.matchTemplate(a.normalized, rotated, result, Imgproc.TM_CCOEFF_NORMED);
-                double score = result.get(0, 0)[0];
-                if (Double.isFinite(score) && score > best) {
-                    best = score;
-                    // Near-perfect match; no need to test the remaining rotations.
+            // Refine only shortlisted pairs at full resolution; create each
+            // rotated view on demand so we don't retain 24 Mats per symbol.
+            for (int angle = 0; angle < 360; angle += 15) {
+                Mat matrix = Imgproc.getRotationMatrix2D(center, angle, 1.0);
+                Mat rotated = new Mat();
+                try {
+                    Imgproc.warpAffine(b.normalized, rotated, matrix, new Size(64, 64),
+                            Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(255));
+                    Imgproc.matchTemplate(a.normalized, rotated, result, Imgproc.TM_CCOEFF_NORMED);
+                    double score = result.get(0, 0)[0];
+                    if (Double.isFinite(score) && score > best) best = score;
                     if (best >= 0.995) break;
+                } finally {
+                    matrix.release();
+                    rotated.release();
                 }
             }
         } finally {
