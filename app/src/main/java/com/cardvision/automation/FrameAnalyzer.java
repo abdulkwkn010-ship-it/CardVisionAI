@@ -68,6 +68,17 @@ public final class FrameAnalyzer {
         }
     }
 
+    private static final class PairCandidate {
+        final Symbol base;
+        final Symbol card;
+        final double coarseScore;
+        PairCandidate(Symbol base, Symbol card, double coarseScore) {
+            this.base = base;
+            this.card = card;
+            this.coarseScore = coarseScore;
+        }
+    }
+
     private static final class Circle {
         final Point center;
         final double radius;
@@ -80,25 +91,29 @@ public final class FrameAnalyzer {
     private static final class Symbol {
         final Rect bounds;
         final Mat normalized;
-        final List<Mat> rotated = new ArrayList<>();
+        final Mat coarse;
+        final List<Mat> coarseRotations = new ArrayList<>();
         Symbol(Rect bounds, Mat normalized) {
             this.bounds = bounds;
             this.normalized = normalized;
-            // Generate rotation variants once per symbol, not once for every pair.
-            Point center = new Point(32, 32);
-            for (int angle = 0; angle < 360; angle += 15) {
+            coarse = new Mat();
+            Imgproc.resize(normalized, coarse, new Size(32, 32), 0, 0, Imgproc.INTER_AREA);
+            // Cheap first pass: eight rotations at half resolution.
+            Point center = new Point(16, 16);
+            for (int angle = 0; angle < 360; angle += 45) {
                 Mat matrix = Imgproc.getRotationMatrix2D(center, angle, 1.0);
                 Mat variant = new Mat();
-                Imgproc.warpAffine(normalized, variant, matrix, new Size(64, 64),
+                Imgproc.warpAffine(coarse, variant, matrix, new Size(32, 32),
                         Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(255));
                 matrix.release();
-                rotated.add(variant);
+                coarseRotations.add(variant);
             }
         }
         void release() {
             normalized.release();
-            for (Mat variant : rotated) variant.release();
-            rotated.clear();
+            coarse.release();
+            for (Mat variant : coarseRotations) variant.release();
+            coarseRotations.clear();
         }
     }
 
@@ -160,24 +175,32 @@ public final class FrameAnalyzer {
                         "Cards found; separating individual symbols.");
             }
 
+            // Rank every pair cheaply, then run the expensive 64x64 / 15-degree
+            // rotation check only on the three strongest candidates.
+            List<PairCandidate> shortlist = new ArrayList<>();
+            int comparisons = 0;
+            for (Symbol b : baseSymbols) {
+                for (Symbol y : cardSymbols) {
+                    shortlist.add(new PairCandidate(b, y, coarseRotationMatchScore(b, y)));
+                    comparisons++;
+                }
+            }
+            shortlist.sort((a, b) -> Double.compare(b.coarseScore, a.coarseScore));
+            int refineCount = Math.min(3, shortlist.size());
             double bestScore = -1;
             double secondScore = -1;
             Symbol bestBase = null;
             Symbol bestCard = null;
-            int comparisons = 0;
-
-            for (Symbol b : baseSymbols) {
-                for (Symbol y : cardSymbols) {
-                    double score = rotationMatchScore(b, y);
-                    comparisons++;
-                    if (score > bestScore) {
-                        secondScore = bestScore;
-                        bestScore = score;
-                        bestBase = b;
-                        bestCard = y;
-                    } else if (score > secondScore) {
-                        secondScore = score;
-                    }
+            for (int i = 0; i < refineCount; i++) {
+                PairCandidate pair = shortlist.get(i);
+                double score = rotationMatchScore(pair.base, pair.card);
+                if (score > bestScore) {
+                    secondScore = bestScore;
+                    bestScore = score;
+                    bestBase = pair.base;
+                    bestCard = pair.card;
+                } else if (score > secondScore) {
+                    secondScore = score;
                 }
             }
 
@@ -295,6 +318,21 @@ public final class FrameAnalyzer {
             resized.release();
             canvas.release();
         }
+    }
+
+    private static double coarseRotationMatchScore(Symbol a, Symbol b) {
+        double best = -1;
+        Mat result = new Mat();
+        try {
+            for (Mat rotated : b.coarseRotations) {
+                Imgproc.matchTemplate(a.coarse, rotated, result, Imgproc.TM_CCOEFF_NORMED);
+                double score = result.get(0, 0)[0];
+                if (Double.isFinite(score) && score > best) best = score;
+            }
+        } finally {
+            result.release();
+        }
+        return best;
     }
 
     private static double rotationMatchScore(Symbol a, Symbol b) {
