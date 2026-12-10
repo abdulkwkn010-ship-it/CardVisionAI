@@ -44,6 +44,10 @@ public class ScreenCaptureService extends Service {
     private long lastCandidateTime;
     private float lastCandidateX;
     private float lastCandidateY;
+    private float lastCandidateWidth;
+    private float lastCandidateHeight;
+    private float pendingCandidateWidth;
+    private float pendingCandidateHeight;
     private boolean hasRecentCandidate;
     private boolean stopping;
 
@@ -153,20 +157,26 @@ public class ScreenCaptureService extends Service {
                             candidateStreak = sameRegion ? candidateStreak + 1 : 1;
                             pendingCandidateX = x;
                             pendingCandidateY = y;
+                            pendingCandidateWidth = result.candidateWidth;
+                            pendingCandidateHeight = result.candidateHeight;
 
                             // Require the same region in consecutive analyses before showing it.
                             if (candidateStreak >= 2) {
                                 lastCandidateX = x;
                                 lastCandidateY = y;
+                                lastCandidateWidth = pendingCandidateWidth;
+                                lastCandidateHeight = pendingCandidateHeight;
                                 lastCandidateTime = now;
                                 hasRecentCandidate = true;
-                                TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY);
+                                TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY,
+                                        lastCandidateWidth, lastCandidateHeight);
                             }
                         } else {
                             candidateStreak = 0;
                             if (hasRecentCandidate && now - lastCandidateTime <= 2500) {
                                 // Hold briefly across transient misses; don't jump to unrelated regions.
-                                TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY);
+                                TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY,
+                                        lastCandidateWidth, lastCandidateHeight);
                             } else {
                                 hasRecentCandidate = false;
                                 TapAccessibilityService.hideCandidateBox();
