@@ -161,7 +161,7 @@ public final class FrameAnalyzer {
             Imgproc.cvtColor(rgb, hsv, Imgproc.COLOR_RGB2HSV);
             Core.inRange(hsv, new Scalar(0, 55, 65), new Scalar(180, 255, 255), colorMask);
             Imgproc.morphologyEx(colorMask, colorMask, Imgproc.MORPH_CLOSE,
-                    Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(3, 3)));
+                    Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(5, 5)));
 
             baseMask = circleMask(gray.size(), base, 0.78);
             cardMask = circleMask(gray.size(), card, 0.78);
@@ -172,7 +172,7 @@ public final class FrameAnalyzer {
             cardSymbols = extractSymbols(rgb, cardMask);
             if (baseSymbols.size() < 3 || cardSymbols.size() < 3) {
                 return new MatchResult(true, false, null, null, 0, 0, 0,
-                        "Cards found; separating individual symbols.");
+                        "Cards found; symbols detected: base=" + baseSymbols.size() + ", your=" + cardSymbols.size() + ".");
             }
 
             // Accuracy-first baseline: refine EVERY detected symbol pair at full
@@ -201,11 +201,11 @@ public final class FrameAnalyzer {
 
             if (bestCard == null || bestScore < MIN_TEMPLATE_SCORE) {
                 return new MatchResult(true, false, null, null, 0, 0, comparisons,
-                        "Cards found; no strong individual-symbol match yet.");
+                        "Cards found; no strong match. Best score=" + String.format(java.util.Locale.US, "%.3f", bestScore) + ", symbols base=" + baseSymbols.size() + ", your=" + cardSymbols.size() + ".");
             }
             if (secondScore >= 0 && bestScore - secondScore < MIN_SCORE_GAP) {
                 return new MatchResult(true, false, null, null, 0, 0, comparisons,
-                        "Possible matches are too similar; waiting for a clearer frame.");
+                        "Ambiguous match. Best=" + String.format(java.util.Locale.US, "%.3f", bestScore) + ", second=" + String.format(java.util.Locale.US, "%.3f", secondScore) + ".");
             }
 
             Rect r = bestCard.bounds;
