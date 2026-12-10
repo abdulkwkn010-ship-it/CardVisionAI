@@ -35,9 +35,8 @@ public final class FrameAnalyzer {
     private static final String TAG = "CardVision-Analyzer";
     // Reuse native feature objects between frames instead of recreating them each time.
     // ScreenCaptureService processes frames serially on one handler thread.
-    private static final AKAZE DETECTOR = AKAZE.create();
-    private static final DescriptorMatcher MATCHER =
-            DescriptorMatcher.create(DescriptorMatcher.BRUTEFORCE_HAMMING);
+    private static AKAZE detector;
+    private static DescriptorMatcher matcher;
 
     private FrameAnalyzer() {}
 
@@ -74,6 +73,11 @@ public final class FrameAnalyzer {
     public static MatchResult analyze(Mat rgbaFrame) {
         if (rgbaFrame == null || rgbaFrame.empty()) {
             return empty("No screen frame available.");
+        }
+
+        if (detector == null) detector = AKAZE.create();
+        if (matcher == null) {
+            matcher = DescriptorMatcher.create(DescriptorMatcher.BRUTEFORCE_HAMMING);
         }
 
         Mat gray = new Mat();
@@ -124,8 +128,8 @@ public final class FrameAnalyzer {
             baseMask = circleMask(gray.size(), base, 0.78);
             cardMask = circleMask(gray.size(), yourCard, 0.78);
 
-            DETECTOR.detectAndCompute(gray, baseMask, baseKeypoints, baseDescriptors);
-            DETECTOR.detectAndCompute(gray, cardMask, cardKeypoints, cardDescriptors);
+            detector.detectAndCompute(gray, baseMask, baseKeypoints, baseDescriptors);
+            detector.detectAndCompute(gray, cardMask, cardKeypoints, cardDescriptors);
 
             if (baseDescriptors.empty() || cardDescriptors.empty()
                     || baseKeypoints.rows() < 4 || cardKeypoints.rows() < 4) {
@@ -134,7 +138,7 @@ public final class FrameAnalyzer {
             }
 
             List<MatOfDMatch> pairs = new ArrayList<>();
-            MATCHER.knnMatch(baseDescriptors, cardDescriptors, pairs, 2);
+            matcher.knnMatch(baseDescriptors, cardDescriptors, pairs, 2);
 
             KeyPoint[] basePoints = baseKeypoints.toArray();
             KeyPoint[] cardPoints = cardKeypoints.toArray();
