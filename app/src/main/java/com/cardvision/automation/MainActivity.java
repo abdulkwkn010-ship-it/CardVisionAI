@@ -3,6 +3,7 @@ package com.cardvision.automation;
 import android.app.Activity;
 import android.content.Intent;
 import android.media.projection.MediaProjectionManager;
+import android.provider.Settings;
 import android.os.Build;
 import android.os.Bundle;
 import android.widget.Button;
@@ -27,6 +28,9 @@ public class MainActivity extends AppCompatActivity {
         activityLog = findViewById(R.id.activityLog);
         startButton = findViewById(R.id.startButton);
         stopButton = findViewById(R.id.stopButton);
+        Button enableAccessibilityButton = findViewById(R.id.enableAccessibilityButton);
+        enableAccessibilityButton.setOnClickListener(v ->
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
 
         projectionManager = (MediaProjectionManager)
                 getSystemService(MEDIA_PROJECTION_SERVICE);
