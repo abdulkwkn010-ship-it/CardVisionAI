@@ -118,7 +118,7 @@ public class TapAccessibilityService extends AccessibilityService {
             super(context);
             setWillNotDraw(false);
             boxSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
-                    76, getResources().getDisplayMetrics());
+                    58, getResources().getDisplayMetrics());
             boxPaint.setColor(0xFFFF9800);
             boxPaint.setStyle(Paint.Style.STROKE);
             boxPaint.setStrokeWidth(TypedValue.applyDimension(
