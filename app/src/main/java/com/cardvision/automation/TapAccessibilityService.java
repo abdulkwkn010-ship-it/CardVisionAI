@@ -118,7 +118,7 @@ public class TapAccessibilityService extends AccessibilityService {
             super(context);
             setWillNotDraw(false);
             boxSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP,
-                    58, getResources().getDisplayMetrics());
+                    38, getResources().getDisplayMetrics());
             boxPaint.setColor(0xFFFF9800);
             boxPaint.setStyle(Paint.Style.STROKE);
             boxPaint.setStrokeWidth(TypedValue.applyDimension(
@@ -144,12 +144,12 @@ public class TapAccessibilityService extends AccessibilityService {
             RectF rect = new RectF(centerX - half, centerY - half,
                     centerX + half, centerY + half);
             canvas.drawRoundRect(rect, 12, 12, boxPaint);
-            float labelWidth = textPaint.measureText("CHECK MATCH") + 20;
-            RectF label = new RectF(rect.left, rect.top - 28,
+            float labelWidth = textPaint.measureText("CHECK MATCH") + 14;
+            RectF label = new RectF(rect.left, rect.top - 23,
                     rect.left + labelWidth, rect.top);
             canvas.drawRoundRect(label, 6, 6, labelPaint);
-            canvas.drawText("CHECK MATCH", label.left + 10,
-                    label.bottom - 8, textPaint);
+            canvas.drawText("CHECK MATCH", label.left + 7,
+                    label.bottom - 6, textPaint);
         }
     }
 }
