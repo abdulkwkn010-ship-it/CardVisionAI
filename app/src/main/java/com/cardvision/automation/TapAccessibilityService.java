@@ -7,6 +7,8 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -22,6 +24,7 @@ public class TapAccessibilityService extends AccessibilityService {
     private static final String TAG = "CardVisionAI-Tap";
     private static TapAccessibilityService instance;
     private WindowManager windowManager;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private CandidateOverlayView overlay;
 
     @Override
@@ -57,13 +60,13 @@ public class TapAccessibilityService extends AccessibilityService {
     /** Draws a visible box around a suspected match; it never taps the screen. */
     public static void showCandidateBox(float x, float y) {
         if (instance == null) return;
-        instance.runOnUiThread(() -> instance.showOverlayOnMainThread(x, y));
+        instance.mainHandler.post(() -> instance.showOverlayOnMainThread(x, y));
     }
 
     /** Removes the candidate box when no match is currently detected. */
     public static void hideCandidateBox() {
         if (instance == null) return;
-        instance.runOnUiThread(instance::removeOverlayOnMainThread);
+        instance.mainHandler.post(instance::removeOverlayOnMainThread);
     }
 
     private void showOverlayOnMainThread(float x, float y) {
