@@ -175,32 +175,27 @@ public final class FrameAnalyzer {
                         "Cards found; separating individual symbols.");
             }
 
-            // Rank every pair cheaply, then run the expensive 64x64 / 15-degree
-            // rotation check only on the three strongest candidates.
-            List<PairCandidate> shortlist = new ArrayList<>();
+            // Accuracy-first baseline: refine EVERY detected symbol pair at full
+            // resolution. Coarse top-three pruning caused true matches to be
+            // discarded on difficult rotations, so do not use it until a
+            // representative validation set proves it safe.
             int comparisons = 0;
-            for (Symbol b : baseSymbols) {
-                for (Symbol y : cardSymbols) {
-                    shortlist.add(new PairCandidate(b, y, coarseRotationMatchScore(b, y)));
-                    comparisons++;
-                }
-            }
-            shortlist.sort((a, b) -> Double.compare(b.coarseScore, a.coarseScore));
-            int refineCount = Math.min(3, shortlist.size());
             double bestScore = -1;
             double secondScore = -1;
             Symbol bestBase = null;
             Symbol bestCard = null;
-            for (int i = 0; i < refineCount; i++) {
-                PairCandidate pair = shortlist.get(i);
-                double score = rotationMatchScore(pair.base, pair.card);
-                if (score > bestScore) {
-                    secondScore = bestScore;
-                    bestScore = score;
-                    bestBase = pair.base;
-                    bestCard = pair.card;
-                } else if (score > secondScore) {
-                    secondScore = score;
+            for (Symbol b : baseSymbols) {
+                for (Symbol y : cardSymbols) {
+                    double score = rotationMatchScore(b, y);
+                    comparisons++;
+                    if (score > bestScore) {
+                        secondScore = bestScore;
+                        bestScore = score;
+                        bestBase = b;
+                        bestCard = y;
+                    } else if (score > secondScore) {
+                        secondScore = score;
+                    }
                 }
             }
 
