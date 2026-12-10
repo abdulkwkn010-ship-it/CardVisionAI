@@ -48,6 +48,12 @@
             android:textColor="#222222"
             android:textSize="16sp" />
         <Button
+            android:id="@+id/enableAccessibilityButton"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:layout_marginTop="28dp"
+            android:text="ENABLE TAP PERMISSION" />
+        <Button
             android:id="@+id/startButton"
             android:layout_width="match_parent"
             android:layout_height="56dp"
