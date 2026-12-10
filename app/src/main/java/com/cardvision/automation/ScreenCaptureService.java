@@ -28,6 +28,7 @@ public class ScreenCaptureService extends Service {
     static final String EXTRA_RESULT_DATA = "resultData";
     private static final String CHANNEL_ID = "cardvision_capture";
     private static final String TAG = "CardVisionAI";
+    private static final int NOTIFICATION_ID = 1;
 
     private MediaProjection projection;
     private VirtualDisplay virtualDisplay;
@@ -88,10 +89,10 @@ public class ScreenCaptureService extends Service {
                     .build();
 
             if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(1, notification,
+                startForeground(NOTIFICATION_ID, notification,
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
             } else {
-                startForeground(1, notification);
+                startForeground(NOTIFICATION_ID, notification);
             }
 
             MediaProjectionManager manager = (MediaProjectionManager)
@@ -130,6 +131,7 @@ public class ScreenCaptureService extends Service {
                         FrameAnalyzer.MatchResult result = FrameProcessor.process(image);
                         Log.i(TAG, "Frame " + frameCount + ": " + result.message
                                 + " Features matched: " + result.goodMatches);
+                        updateCaptureNotification(result);
                         if (result.candidateFound && result.yourCardPoint != null) {
                             Log.i(TAG, "Candidate on YOUR CARD at x="
                                     + result.yourCardPoint.x + ", y=" + result.yourCardPoint.y);
@@ -155,6 +157,19 @@ public class ScreenCaptureService extends Service {
         Log.i(TAG, "Capture initialized: " + metrics.widthPixels + "x" + metrics.heightPixels);
     }
 
+    private void updateCaptureNotification(FrameAnalyzer.MatchResult result) {
+        String status;
+        if (!result.cardsFound) status = "Looking for BASE and YOUR CARD";
+        else if (result.candidateFound) status = "Possible match found - tap not yet verified";
+        else status = "Cards located; searching for shared symbol";
+        Notification notification = new Notification.Builder(this, CHANNEL_ID)
+                .setContentTitle("CardVision AI is running")
+                .setContentText(status)
+                .setSmallIcon(android.R.drawable.ic_menu_camera)
+                .setOnlyAlertOnce(true).build();
+        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        manager.notify(NOTIFICATION_ID, notification);
+    }
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel = new NotificationChannel(
