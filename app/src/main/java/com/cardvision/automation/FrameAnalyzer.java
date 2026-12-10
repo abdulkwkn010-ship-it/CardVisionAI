@@ -33,6 +33,11 @@ import java.util.List;
  */
 public final class FrameAnalyzer {
     private static final String TAG = "CardVision-Analyzer";
+    // Reuse native feature objects between frames instead of recreating them each time.
+    // ScreenCaptureService processes frames serially on one handler thread.
+    private static final AKAZE DETECTOR = AKAZE.create();
+    private static final DescriptorMatcher MATCHER =
+            DescriptorMatcher.create(DescriptorMatcher.BRUTEFORCE_HAMMING);
 
     private FrameAnalyzer() {}
 
@@ -119,9 +124,8 @@ public final class FrameAnalyzer {
             baseMask = circleMask(gray.size(), base, 0.78);
             cardMask = circleMask(gray.size(), yourCard, 0.78);
 
-            AKAZE detector = AKAZE.create();
-            detector.detectAndCompute(gray, baseMask, baseKeypoints, baseDescriptors);
-            detector.detectAndCompute(gray, cardMask, cardKeypoints, cardDescriptors);
+            DETECTOR.detectAndCompute(gray, baseMask, baseKeypoints, baseDescriptors);
+            DETECTOR.detectAndCompute(gray, cardMask, cardKeypoints, cardDescriptors);
 
             if (baseDescriptors.empty() || cardDescriptors.empty()
                     || baseKeypoints.rows() < 4 || cardKeypoints.rows() < 4) {
@@ -129,10 +133,8 @@ public final class FrameAnalyzer {
                         "Cards found, but there are not enough visual features yet.");
             }
 
-            DescriptorMatcher matcher =
-                    DescriptorMatcher.create(DescriptorMatcher.BRUTEFORCE_HAMMING);
             List<MatOfDMatch> pairs = new ArrayList<>();
-            matcher.knnMatch(baseDescriptors, cardDescriptors, pairs, 2);
+            MATCHER.knnMatch(baseDescriptors, cardDescriptors, pairs, 2);
 
             KeyPoint[] basePoints = baseKeypoints.toArray();
             KeyPoint[] cardPoints = cardKeypoints.toArray();
