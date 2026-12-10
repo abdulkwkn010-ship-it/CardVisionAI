@@ -1,11 +1,13 @@
 package com.cardvision.automation;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.media.projection.MediaProjectionManager;
 import android.provider.Settings;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.widget.Button;
 import android.widget.TextView;
 
@@ -15,9 +17,11 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQUEST_CAPTURE = 1001;
     private MediaProjectionManager projectionManager;
     private TextView captureStatus;
+    private TextView tappingStatus;
     private TextView activityLog;
     private Button startButton;
     private Button stopButton;
+    private Button enableAccessibilityButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -25,18 +29,56 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         captureStatus = findViewById(R.id.captureStatus);
+        tappingStatus = findViewById(R.id.tappingStatus);
         activityLog = findViewById(R.id.activityLog);
         startButton = findViewById(R.id.startButton);
         stopButton = findViewById(R.id.stopButton);
-        Button enableAccessibilityButton = findViewById(R.id.enableAccessibilityButton);
-        enableAccessibilityButton.setOnClickListener(v ->
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        enableAccessibilityButton = findViewById(R.id.enableAccessibilityButton);
+
+        enableAccessibilityButton.setOnClickListener(v -> {
+            if (isTapServiceEnabled()) {
+                activityLog.setText("Activity log: Tap permission is already enabled. Start screen capture next.");
+            } else {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            }
+        });
 
         projectionManager = (MediaProjectionManager)
                 getSystemService(MEDIA_PROJECTION_SERVICE);
 
         startButton.setOnClickListener(v -> requestCapture());
         stopButton.setOnClickListener(v -> stopCapture());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateAccessibilityStatus();
+    }
+
+    private boolean isTapServiceEnabled() {
+        String enabledServices = Settings.Secure.getString(
+                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (TextUtils.isEmpty(enabledServices)) return false;
+
+        ComponentName component = new ComponentName(this, TapAccessibilityService.class);
+        String expected = component.flattenToString();
+        TextUtils.SimpleStringSplitter splitter = new TextUtils.SimpleStringSplitter(':');
+        splitter.setString(enabledServices);
+        for (String service : splitter) {
+            if (expected.equalsIgnoreCase(service)) return true;
+        }
+        return false;
+    }
+
+    private void updateAccessibilityStatus() {
+        boolean enabled = isTapServiceEnabled();
+        tappingStatus.setText(enabled
+                ? "Tap permission: Enabled"
+                : "Tap permission: Not enabled");
+        enableAccessibilityButton.setText(enabled
+                ? "TAP PERMISSION ENABLED"
+                : "ENABLE TAP PERMISSION");
     }
 
     private void requestCapture() {
