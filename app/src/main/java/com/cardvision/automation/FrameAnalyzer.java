@@ -5,16 +5,14 @@ import android.util.Log;
 
 import org.opencv.core.Core;
 import org.opencv.core.CvType;
-import org.opencv.core.DMatch;
-import org.opencv.core.KeyPoint;
 import org.opencv.core.Mat;
-import org.opencv.core.MatOfDMatch;
-import org.opencv.core.MatOfKeyPoint;
+import org.opencv.core.MatOfFloat;
+import org.opencv.core.MatOfInt;
+import org.opencv.core.MatOfPoint;
 import org.opencv.core.Point;
+import org.opencv.core.Rect;
 import org.opencv.core.Scalar;
 import org.opencv.core.Size;
-import org.opencv.features2d.AKAZE;
-import org.opencv.features2d.DescriptorMatcher;
 import org.opencv.imgproc.Imgproc;
 
 import java.util.ArrayList;
@@ -23,20 +21,14 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * First-pass visual matcher for the two circular game cards.
- *
- * It finds the two largest card outlines, extracts local AKAZE features,
- * and looks for descriptor matches between BASE and YOUR CARD.
- *
- * This is deliberately a candidate detector, not a guaranteed emoji classifier.
- * Coordinates returned are relative to the supplied frame.
+ * Symbol-level matcher for two circular cards.
+ * It segments colored picture components inside each card and compares
+ * each BASE symbol with each YOUR CARD symbol using shape and color.
  */
 public final class FrameAnalyzer {
     private static final String TAG = "CardVision-Analyzer";
-    // Reuse native feature objects between frames instead of recreating them each time.
-    // ScreenCaptureService processes frames serially on one handler thread.
-    private static AKAZE detector;
-    private static DescriptorMatcher matcher;
+    private static final double MIN_SHAPE_SCORE = 0.035;
+    private static final double MIN_COLOR_CORRELATION = 0.55;
 
     private FrameAnalyzer() {}
 
@@ -45,16 +37,21 @@ public final class FrameAnalyzer {
         public final boolean candidateFound;
         public final PointF basePoint;
         public final PointF yourCardPoint;
+        public final float candidateWidth;
+        public final float candidateHeight;
         public final int goodMatches;
         public final String message;
 
         MatchResult(boolean cardsFound, boolean candidateFound,
                     PointF basePoint, PointF yourCardPoint,
+                    float candidateWidth, float candidateHeight,
                     int goodMatches, String message) {
             this.cardsFound = cardsFound;
             this.candidateFound = candidateFound;
             this.basePoint = basePoint;
             this.yourCardPoint = yourCardPoint;
+            this.candidateWidth = candidateWidth;
+            this.candidateHeight = candidateHeight;
             this.goodMatches = goodMatches;
             this.message = message;
         }
@@ -63,151 +60,222 @@ public final class FrameAnalyzer {
     private static final class Circle {
         final Point center;
         final double radius;
-
         Circle(Point center, double radius) {
             this.center = center;
             this.radius = radius;
         }
     }
 
-    public static MatchResult analyze(Mat rgbaFrame) {
-        if (rgbaFrame == null || rgbaFrame.empty()) {
-            return empty("No screen frame available.");
+    private static final class Symbol {
+        final Rect bounds;
+        final Mat contourMask;
+        final Mat colorHistogram;
+        Symbol(Rect bounds, Mat contourMask, Mat colorHistogram) {
+            this.bounds = bounds;
+            this.contourMask = contourMask;
+            this.colorHistogram = colorHistogram;
         }
+        void release() {
+            contourMask.release();
+            colorHistogram.release();
+        }
+    }
 
-        if (detector == null) detector = AKAZE.create();
-        if (matcher == null) {
-            matcher = DescriptorMatcher.create(DescriptorMatcher.BRUTEFORCE_HAMMING);
-        }
+    public static MatchResult analyze(Mat rgbaFrame) {
+        if (rgbaFrame == null || rgbaFrame.empty()) return empty("No screen frame available.");
 
         Mat gray = new Mat();
         Mat blurred = new Mat();
         Mat circles = new Mat();
+        Mat hsv = new Mat();
+        Mat colorMask = new Mat();
         Mat baseMask = new Mat();
         Mat cardMask = new Mat();
-        Mat baseDescriptors = new Mat();
-        Mat cardDescriptors = new Mat();
-        MatOfKeyPoint baseKeypoints = new MatOfKeyPoint();
-        MatOfKeyPoint cardKeypoints = new MatOfKeyPoint();
+        List<Symbol> baseSymbols = new ArrayList<>();
+        List<Symbol> cardSymbols = new ArrayList<>();
 
         try {
             Imgproc.cvtColor(rgbaFrame, gray, Imgproc.COLOR_RGBA2GRAY);
             Imgproc.medianBlur(gray, blurred, 5);
-
             double minRadius = rgbaFrame.cols() * 0.17;
             double maxRadius = rgbaFrame.cols() * 0.46;
-            Imgproc.HoughCircles(
-                    blurred, circles, Imgproc.HOUGH_GRADIENT,
-                    1.2, rgbaFrame.rows() * 0.08,
-                    110, 55, (int) minRadius, (int) maxRadius);
+            Imgproc.HoughCircles(blurred, circles, Imgproc.HOUGH_GRADIENT,
+                    1.2, rgbaFrame.rows() * 0.08, 110, 55,
+                    (int) minRadius, (int) maxRadius);
 
             List<Circle> found = new ArrayList<>();
             for (int i = 0; i < circles.cols(); i++) {
                 double[] c = circles.get(0, i);
-                if (c != null && c.length >= 3) {
-                    // Ignore circular UI controls near the status bar and screen edges.
-                    boolean inGameArea = c[0] > rgbaFrame.cols() * 0.20
-                            && c[0] < rgbaFrame.cols() * 0.80
-                            && c[1] > rgbaFrame.rows() * 0.20
-                            && c[1] < rgbaFrame.rows() * 0.85;
-                    if (inGameArea) {
-                        found.add(new Circle(new Point(c[0], c[1]), c[2]));
-                    }
+                if (c != null && c.length >= 3
+                        && c[0] > rgbaFrame.cols() * 0.20
+                        && c[0] < rgbaFrame.cols() * 0.80
+                        && c[1] > rgbaFrame.rows() * 0.20
+                        && c[1] < rgbaFrame.rows() * 0.85) {
+                    found.add(new Circle(new Point(c[0], c[1]), c[2]));
                 }
             }
-
-            if (found.size() < 2) {
-                return empty("Could not confidently locate both card circles.");
-            }
+            if (found.size() < 2) return empty("Could not locate both card circles.");
 
             found.sort(Comparator.comparingDouble(c -> c.center.y));
             Circle base = found.get(0);
-            Circle yourCard = found.get(found.size() - 1);
+            Circle card = found.get(found.size() - 1);
 
-            // Restrict feature extraction to the interior of each detected circle.
+            Imgproc.cvtColor(rgbaFrame, hsv, Imgproc.COLOR_RGBA2HSV);
+            Core.inRange(hsv, new Scalar(0, 55, 65), new Scalar(180, 255, 255), colorMask);
+            Imgproc.morphologyEx(colorMask, colorMask, Imgproc.MORPH_CLOSE,
+                    Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(3, 3)));
+
             baseMask = circleMask(gray.size(), base, 0.78);
-            cardMask = circleMask(gray.size(), yourCard, 0.78);
+            cardMask = circleMask(gray.size(), card, 0.78);
+            Core.bitwise_and(colorMask, baseMask, baseMask);
+            Core.bitwise_and(colorMask, cardMask, cardMask);
 
-            detector.detectAndCompute(gray, baseMask, baseKeypoints, baseDescriptors);
-            detector.detectAndCompute(gray, cardMask, cardKeypoints, cardDescriptors);
-
-            if (baseDescriptors.empty() || cardDescriptors.empty()
-                    || baseKeypoints.rows() < 4 || cardKeypoints.rows() < 4) {
-                return new MatchResult(true, false, null, null, 0,
-                        "Cards found, but there are not enough visual features yet.");
+            baseSymbols = extractSymbols(hsv, baseMask);
+            cardSymbols = extractSymbols(hsv, cardMask);
+            if (baseSymbols.isEmpty() || cardSymbols.isEmpty()) {
+                return new MatchResult(true, false, null, null, 0, 0, 0,
+                        "Cards found; separating individual symbols.");
             }
 
-            List<MatOfDMatch> pairs = new ArrayList<>();
-            matcher.knnMatch(baseDescriptors, cardDescriptors, pairs, 2);
+            double bestScore = Double.MAX_VALUE;
+            double secondScore = Double.MAX_VALUE;
+            Symbol bestBase = null;
+            Symbol bestCard = null;
+            int comparisons = 0;
 
-            KeyPoint[] basePoints = baseKeypoints.toArray();
-            KeyPoint[] cardPoints = cardKeypoints.toArray();
+            for (Symbol b : baseSymbols) {
+                for (Symbol y : cardSymbols) {
+                    double shape = Imgproc.matchShapes(
+                            contourOf(b.contourMask), contourOf(y.contourMask),
+                            Imgproc.CONTOURS_MATCH_I1, 0);
+                    double color = Core.compareHist(
+                            b.colorHistogram, y.colorHistogram, Core.HISTCMP_CORREL);
+                    comparisons++;
+                    if (!Double.isFinite(shape) || !Double.isFinite(color)) continue;
+                    if (shape > MIN_SHAPE_SCORE || color < MIN_COLOR_CORRELATION) continue;
 
-            List<Point> matchedCardFeatures = new ArrayList<>();
-            for (MatOfDMatch pair : pairs) {
-                DMatch[] candidates = pair.toArray();
-                if (candidates.length >= 2) {
-                    DMatch first = candidates[0];
-                    DMatch second = candidates[1];
-
-                    // Lowe ratio test reduces ambiguous descriptor matches.
-                    if (first.distance < 0.72f * second.distance
-                            && first.distance < 55
-                            && first.trainIdx < cardPoints.length
-                            && first.queryIdx < basePoints.length) {
-                        KeyPoint target = cardPoints[first.trainIdx];
-                        matchedCardFeatures.add(target.pt);
+                    // Shape is the primary signal; color breaks ties between similar silhouettes.
+                    double score = shape + (1.0 - color) * 0.025;
+                    if (score < bestScore) {
+                        secondScore = bestScore;
+                        bestScore = score;
+                        bestBase = b;
+                        bestCard = y;
+                    } else if (score < secondScore) {
+                        secondScore = score;
                     }
                 }
-                pair.release();
             }
 
-            // A shared icon should produce several nearby feature matches.
-            // Group matches spatially instead of choosing one arbitrary keypoint.
-            List<Point> bestCluster = new ArrayList<>();
-            for (Point anchor : matchedCardFeatures) {
-                List<Point> cluster = new ArrayList<>();
-                for (Point candidatePoint : matchedCardFeatures) {
-                    double dx = candidatePoint.x - anchor.x;
-                    double dy = candidatePoint.y - anchor.y;
-                    if (dx * dx + dy * dy <= 32 * 32) cluster.add(candidatePoint);
-                }
-                if (cluster.size() > bestCluster.size()) bestCluster = cluster;
+            if (bestCard == null) {
+                return new MatchResult(true, false, null, null, 0, 0, comparisons,
+                        "Cards found; no confident symbol match yet.");
             }
 
-            int bestCount = bestCluster.size();
-            if (bestCount < 6) {
-                return new MatchResult(true, false, null, null, bestCount,
-                        "Both cards located; no clustered shared-symbol candidate yet.");
+            // Reject ambiguous cases where two different pairs score almost equally.
+            if (secondScore < Double.MAX_VALUE && secondScore - bestScore < 0.0025) {
+                return new MatchResult(true, false, null, null, 0, 0, comparisons,
+                        "Several similar symbols; waiting for a clearer match.");
             }
 
-            double sumX = 0;
-            double sumY = 0;
-            for (Point point : bestCluster) {
-                sumX += point.x;
-                sumY += point.y;
-            }
-            PointF basePoint = new PointF(
-                    (float) base.center.x, (float) base.center.y);
-            PointF cardPoint = new PointF(
-                    (float) (sumX / bestCount), (float) (sumY / bestCount));
-
-            return new MatchResult(true, true, basePoint, cardPoint, bestCount,
-                    "Possible shared-symbol region found. Verify before tapping.");
+            Rect r = bestCard.bounds;
+            PointF baseCenter = new PointF(
+                    (float) (bestBase.bounds.x + bestBase.bounds.width / 2.0),
+                    (float) (bestBase.bounds.y + bestBase.bounds.height / 2.0));
+            PointF cardCenter = new PointF(
+                    (float) (r.x + r.width / 2.0),
+                    (float) (r.y + r.height / 2.0));
+            return new MatchResult(true, true, baseCenter, cardCenter,
+                    r.width, r.height, comparisons,
+                    "Individual shared-symbol candidate found; verify manually.");
 
         } catch (Exception e) {
-            Log.e(TAG, "Frame analysis failed.", e);
-            return empty("Analysis error: " + e.getMessage());
+            Log.e(TAG, "Symbol analysis failed.", e);
+            return empty("Symbol analysis error: " + e.getMessage());
         } finally {
+            for (Symbol s : baseSymbols) s.release();
+            for (Symbol s : cardSymbols) s.release();
             gray.release();
             blurred.release();
             circles.release();
+            hsv.release();
+            colorMask.release();
             baseMask.release();
             cardMask.release();
-            baseDescriptors.release();
-            cardDescriptors.release();
-            baseKeypoints.release();
-            cardKeypoints.release();
+        }
+    }
+
+    private static List<Symbol> extractSymbols(Mat hsv, Mat mask) {
+        List<Symbol> symbols = new ArrayList<>();
+        Mat labels = new Mat();
+        Mat stats = new Mat();
+        Mat centroids = new Mat();
+        try {
+            Imgproc.connectedComponentsWithStats(mask, labels, stats, centroids, 8, CvType.CV_32S);
+            for (int i = 1; i < stats.rows(); i++) {
+                int x = (int) stats.get(i, Imgproc.CC_STAT_LEFT)[0];
+                int y = (int) stats.get(i, Imgproc.CC_STAT_TOP)[0];
+                int w = (int) stats.get(i, Imgproc.CC_STAT_WIDTH)[0];
+                int h = (int) stats.get(i, Imgproc.CC_STAT_HEIGHT)[0];
+                int area = (int) stats.get(i, Imgproc.CC_STAT_AREA)[0];
+
+                if (area < 35 || area > 2200 || w < 8 || h < 8
+                        || w > 100 || h > 100 || w > h * 2.2 || h > w * 2.2) continue;
+
+                Rect bounds = new Rect(x, y, w, h);
+                Mat component = labels.submat(bounds);
+                Mat binary = new Mat();
+                Core.compare(component, new Scalar(i), binary, Core.CMP_EQ);
+                component.release();
+
+                List<MatOfPoint> contours = new ArrayList<>();
+                Mat contourInput = binary.clone();
+                Imgproc.findContours(contourInput, contours, new Mat(),
+                        Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE);
+                contourInput.release();
+                if (contours.isEmpty()) {
+                    binary.release();
+                    continue;
+                }
+                MatOfPoint largest = contours.get(0);
+                for (MatOfPoint contour : contours) {
+                    if (Imgproc.contourArea(contour) > Imgproc.contourArea(largest)) {
+                        largest = contour;
+                    }
+                }
+                Mat hist = colorHistogram(hsv.submat(bounds), binary);
+                symbols.add(new Symbol(bounds, largest, hist));
+                for (MatOfPoint contour : contours) {
+                    if (contour != largest) contour.release();
+                }
+                binary.release();
+            }
+        } finally {
+            labels.release();
+            stats.release();
+            centroids.release();
+        }
+        return symbols;
+    }
+
+    private static MatOfPoint contourOf(MatOfPoint contour) {
+        return contour;
+    }
+
+    private static Mat colorHistogram(Mat hsvCrop, Mat mask) {
+        Mat hist = new Mat();
+        MatOfInt channels = new MatOfInt(0, 1);
+        MatOfInt histSize = new MatOfInt(18, 8);
+        MatOfFloat ranges = new MatOfFloat(0, 180, 0, 256);
+        try {
+            Core.calcHist(Arrays.asList(hsvCrop), channels, mask, hist, histSize, ranges);
+            Core.normalize(hist, hist, 1, 0, Core.NORM_L1);
+            return hist;
+        } finally {
+            hsvCrop.release();
+            channels.release();
+            histSize.release();
+            ranges.release();
         }
     }
 
@@ -219,6 +287,6 @@ public final class FrameAnalyzer {
     }
 
     private static MatchResult empty(String message) {
-        return new MatchResult(false, false, null, null, 0, message);
+        return new MatchResult(false, false, null, null, 0, 0, 0, message);
     }
 }
