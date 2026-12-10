@@ -37,6 +37,7 @@ public final class FrameAnalyzer {
         public final float candidateHeight;
         public final int goodMatches;
         public final String message;
+        public final long frameSignature;
 
         MatchResult(boolean cardsFound, boolean candidateFound,
                     PointF basePoint, PointF yourCardPoint,
@@ -48,8 +49,23 @@ public final class FrameAnalyzer {
             this.yourCardPoint = yourCardPoint;
             this.candidateWidth = candidateWidth;
             this.candidateHeight = candidateHeight;
+            this(cardsFound, candidateFound, basePoint, yourCardPoint,
+                    candidateWidth, candidateHeight, goodMatches, message, 0L);
+        }
+
+        MatchResult(boolean cardsFound, boolean candidateFound,
+                    PointF basePoint, PointF yourCardPoint,
+                    float candidateWidth, float candidateHeight,
+                    int goodMatches, String message, long frameSignature) {
+            this.cardsFound = cardsFound;
+            this.candidateFound = candidateFound;
+            this.basePoint = basePoint;
+            this.yourCardPoint = yourCardPoint;
+            this.candidateWidth = candidateWidth;
+            this.candidateHeight = candidateHeight;
             this.goodMatches = goodMatches;
             this.message = message;
+            this.frameSignature = frameSignature;
         }
     }
 
