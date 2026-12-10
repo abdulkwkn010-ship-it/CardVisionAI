@@ -1,0 +1,193 @@
+package com.cardvision.automation;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.graphics.PixelFormat;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
+import android.media.Image;
+import android.media.ImageReader;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.util.DisplayMetrics;
+import android.util.Log;
+import android.view.WindowManager;
+
+public class ScreenCaptureService extends Service {
+    static final String ACTION_START = "com.cardvision.automation.START_CAPTURE";
+    static final String ACTION_STOP = "com.cardvision.automation.STOP_CAPTURE";
+    static final String EXTRA_RESULT_CODE = "resultCode";
+    static final String EXTRA_RESULT_DATA = "resultData";
+    private static final String CHANNEL_ID = "cardvision_capture";
+    private static final String TAG = "CardVisionAI";
+
+    private MediaProjection projection;
+    private VirtualDisplay virtualDisplay;
+    private ImageReader imageReader;
+    private Handler handler;
+    private int frameCount;
+    private boolean stopping;
+
+    private final MediaProjection.Callback projectionCallback =
+            new MediaProjection.Callback() {
+                @Override
+                public void onStop() {
+                    Log.i(TAG, "Screen capture permission revoked by Android.");
+                    stopCapture(false);
+                }
+            };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        handler = new Handler(Looper.getMainLooper());
+        createNotificationChannel();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (ACTION_STOP.equals(intent.getAction())) {
+            stopCapture(true);
+            return START_NOT_STICKY;
+        }
+        if (!ACTION_START.equals(intent.getAction()) || projection != null) {
+            return START_NOT_STICKY;
+        }
+
+        int resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0);
+        Intent resultData;
+        if (Build.VERSION.SDK_INT >= 33) {
+            resultData = intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent.class);
+        } else {
+            resultData = intent.getParcelableExtra(EXTRA_RESULT_DATA);
+        }
+        if (resultData == null) {
+            Log.e(TAG, "Missing screen-capture permission data.");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        try {
+            Notification notification = new Notification.Builder(this, CHANNEL_ID)
+                    .setContentTitle("CardVision AI")
+                    .setContentText("Screen capture is active")
+                    .setSmallIcon(android.R.drawable.ic_menu_camera)
+                    .build();
+
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(1, notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            } else {
+                startForeground(1, notification);
+            }
+
+            MediaProjectionManager manager = (MediaProjectionManager)
+                    getSystemService(MEDIA_PROJECTION_SERVICE);
+            projection = manager.getMediaProjection(resultCode, resultData);
+            if (projection == null) throw new IllegalStateException("MediaProjection unavailable");
+
+            projection.registerCallback(projectionCallback, handler);
+            startCapture();
+        } catch (Exception e) {
+            Log.e(TAG, "Unable to initialize screen capture.", e);
+            stopCapture(true);
+        }
+        return START_NOT_STICKY;
+    }
+
+    private void startCapture() {
+        WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        DisplayMetrics metrics = new DisplayMetrics();
+        wm.getDefaultDisplay().getRealMetrics(metrics);
+
+        imageReader = ImageReader.newInstance(
+                metrics.widthPixels, metrics.heightPixels,
+                PixelFormat.RGBA_8888, 2);
+
+        imageReader.setOnImageAvailableListener(reader -> {
+            Image image = null;
+            try {
+                image = reader.acquireLatestImage();
+                if (image != null) {
+                    frameCount++;
+                    if (frameCount == 1 || frameCount % 30 == 0) {
+                        Log.i(TAG, "Frame " + frameCount + " received ("
+                                + image.getWidth() + "x" + image.getHeight() + ")");
+                    }
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Error reading screen frame.", e);
+            } finally {
+                if (image != null) image.close();
+            }
+        }, handler);
+
+        virtualDisplay = projection.createVirtualDisplay(
+                "CardVisionCapture",
+                metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                imageReader.getSurface(), null, handler);
+
+        if (virtualDisplay == null) {
+            throw new IllegalStateException("Could not create virtual display");
+        }
+        Log.i(TAG, "Capture initialized: " + metrics.widthPixels + "x" + metrics.heightPixels);
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID, "Screen Capture", NotificationManager.IMPORTANCE_LOW);
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            manager.createNotificationChannel(channel);
+        }
+    }
+
+    private void stopCapture(boolean stopProjection) {
+        if (stopping) return;
+        stopping = true;
+
+        if (virtualDisplay != null) {
+            virtualDisplay.release();
+            virtualDisplay = null;
+        }
+        if (imageReader != null) {
+            imageReader.setOnImageAvailableListener(null, null);
+            imageReader.close();
+            imageReader = null;
+        }
+        MediaProjection old = projection;
+        projection = null;
+        if (stopProjection && old != null) old.stop();
+
+        if (Build.VERSION.SDK_INT >= 24) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+        } else {
+            stopForeground(true);
+        }
+        stopSelf();
+    }
+
+    @Override
+    public void onDestroy() {
+        if (!stopping) stopCapture(true);
+        super.onDestroy();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+}
