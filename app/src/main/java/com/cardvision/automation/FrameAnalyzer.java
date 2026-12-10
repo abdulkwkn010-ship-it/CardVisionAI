@@ -33,6 +33,8 @@ public final class FrameAnalyzer {
         public final boolean candidateFound;
         public final PointF basePoint;
         public final PointF yourCardPoint;
+        public final float baseCandidateWidth;
+        public final float baseCandidateHeight;
         public final float candidateWidth;
         public final float candidateHeight;
         public final int goodMatches;
@@ -44,17 +46,20 @@ public final class FrameAnalyzer {
                     float candidateWidth, float candidateHeight,
                     int goodMatches, String message) {
             this(cardsFound, candidateFound, basePoint, yourCardPoint,
-                    candidateWidth, candidateHeight, goodMatches, message, 0L);
+                    0, 0, candidateWidth, candidateHeight, goodMatches, message, 0L);
         }
 
         MatchResult(boolean cardsFound, boolean candidateFound,
                     PointF basePoint, PointF yourCardPoint,
+                    float baseCandidateWidth, float baseCandidateHeight,
                     float candidateWidth, float candidateHeight,
                     int goodMatches, String message, long frameSignature) {
             this.cardsFound = cardsFound;
             this.candidateFound = candidateFound;
             this.basePoint = basePoint;
             this.yourCardPoint = yourCardPoint;
+            this.baseCandidateWidth = baseCandidateWidth;
+            this.baseCandidateHeight = baseCandidateHeight;
             this.candidateWidth = candidateWidth;
             this.candidateHeight = candidateHeight;
             this.goodMatches = goodMatches;
@@ -193,6 +198,7 @@ public final class FrameAnalyzer {
                     (float) (r.x + r.width / 2.0),
                     (float) (r.y + r.height / 2.0));
             return new MatchResult(true, true, basePoint, cardPoint,
+                    bestBase.bounds.width, bestBase.bounds.height,
                     r.width, r.height, comparisons,
                     "Individual shared-symbol candidate found; verify manually.");
 
