@@ -65,11 +65,26 @@ public final class FrameAnalyzer {
     private static final class Symbol {
         final Rect bounds;
         final Mat normalized;
+        final List<Mat> rotated = new ArrayList<>();
         Symbol(Rect bounds, Mat normalized) {
             this.bounds = bounds;
             this.normalized = normalized;
+            // Generate rotation variants once per symbol, not once for every pair.
+            Point center = new Point(32, 32);
+            for (int angle = 0; angle < 360; angle += 15) {
+                Mat matrix = Imgproc.getRotationMatrix2D(center, angle, 1.0);
+                Mat variant = new Mat();
+                Imgproc.warpAffine(normalized, variant, matrix, new Size(64, 64),
+                        Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(255));
+                matrix.release();
+                rotated.add(variant);
+            }
         }
-        void release() { normalized.release(); }
+        void release() {
+            normalized.release();
+            for (Mat variant : rotated) variant.release();
+            rotated.clear();
+        }
     }
 
     public static MatchResult analyze(Mat rgbaFrame) {
@@ -138,7 +153,7 @@ public final class FrameAnalyzer {
 
             for (Symbol b : baseSymbols) {
                 for (Symbol y : cardSymbols) {
-                    double score = rotationMatchScore(b.normalized, y.normalized);
+                    double score = rotationMatchScore(b, y);
                     comparisons++;
                     if (score > bestScore) {
                         secondScore = bestScore;
@@ -266,24 +281,21 @@ public final class FrameAnalyzer {
         }
     }
 
-    private static double rotationMatchScore(Mat a, Mat b) {
+    private static double rotationMatchScore(Symbol a, Symbol b) {
         double best = -1;
-        Point center = new Point(32, 32);
-        for (int angle = 0; angle < 360; angle += 15) {
-            Mat rotation = Imgproc.getRotationMatrix2D(center, angle, 1.0);
-            Mat rotated = new Mat();
-            Mat result = new Mat();
-            try {
-                Imgproc.warpAffine(b, rotated, rotation, new Size(64, 64),
-                        Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT, new Scalar(255));
-                Imgproc.matchTemplate(a, rotated, result, Imgproc.TM_CCOEFF_NORMED);
+        Mat result = new Mat();
+        try {
+            for (Mat rotated : b.rotated) {
+                Imgproc.matchTemplate(a.normalized, rotated, result, Imgproc.TM_CCOEFF_NORMED);
                 double score = result.get(0, 0)[0];
-                if (Double.isFinite(score) && score > best) best = score;
-            } finally {
-                rotation.release();
-                rotated.release();
-                result.release();
+                if (Double.isFinite(score) && score > best) {
+                    best = score;
+                    // Near-perfect match; no need to test the remaining rotations.
+                    if (best >= 0.995) break;
+                }
             }
+        } finally {
+            result.release();
         }
         return best;
     }
