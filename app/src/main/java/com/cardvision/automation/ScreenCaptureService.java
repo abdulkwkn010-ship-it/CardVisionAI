@@ -15,6 +15,7 @@ import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
 import android.util.DisplayMetrics;
@@ -34,6 +35,11 @@ public class ScreenCaptureService extends Service {
     private VirtualDisplay virtualDisplay;
     private ImageReader imageReader;
     private Handler handler;
+    private HandlerThread analysisThread;
+    private Handler analysisHandler;
+    private int candidateStreak;
+    private float pendingCandidateX;
+    private float pendingCandidateY;
     private long lastAnalysisTime;
     private long lastCandidateTime;
     private float lastCandidateX;
@@ -54,6 +60,9 @@ public class ScreenCaptureService extends Service {
     public void onCreate() {
         super.onCreate();
         handler = new Handler(Looper.getMainLooper());
+        analysisThread = new HandlerThread("CardVision-Analysis");
+        analysisThread.start();
+        analysisHandler = new Handler(analysisThread.getLooper());
         createNotificationChannel();
     }
 
@@ -128,24 +137,40 @@ public class ScreenCaptureService extends Service {
                 if (image != null) {
                     long now = android.os.SystemClock.elapsedRealtime();
                     // Analyze at most 3 frames per second to limit heat and battery use.
-                    if (now - lastAnalysisTime >= 220) {
+                    if (now - lastAnalysisTime >= 250) {
                         lastAnalysisTime = now;
                         FrameAnalyzer.MatchResult result = FrameProcessor.process(image);
                         Log.i(TAG, result.message + " Features matched: " + result.goodMatches);
                         updateCaptureNotification(result);
 
                         if (result.candidateFound && result.yourCardPoint != null) {
-                            lastCandidateX = result.yourCardPoint.x;
-                            lastCandidateY = result.yourCardPoint.y;
-                            lastCandidateTime = now;
-                            hasRecentCandidate = true;
-                            TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY);
-                        } else if (hasRecentCandidate && now - lastCandidateTime <= 1200) {
-                            // Briefly retain the last candidate to prevent flicker between analyzed frames.
-                            TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY);
+                            float x = result.yourCardPoint.x;
+                            float y = result.yourCardPoint.y;
+                            float dx = x - pendingCandidateX;
+                            float dy = y - pendingCandidateY;
+                            boolean sameRegion = candidateStreak > 0
+                                    && dx * dx + dy * dy <= 55 * 55;
+                            candidateStreak = sameRegion ? candidateStreak + 1 : 1;
+                            pendingCandidateX = x;
+                            pendingCandidateY = y;
+
+                            // Require the same region in consecutive analyses before showing it.
+                            if (candidateStreak >= 2) {
+                                lastCandidateX = x;
+                                lastCandidateY = y;
+                                lastCandidateTime = now;
+                                hasRecentCandidate = true;
+                                TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY);
+                            }
                         } else {
-                            hasRecentCandidate = false;
-                            TapAccessibilityService.hideCandidateBox();
+                            candidateStreak = 0;
+                            if (hasRecentCandidate && now - lastCandidateTime <= 2500) {
+                                // Hold briefly across transient misses; don't jump to unrelated regions.
+                                TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY);
+                            } else {
+                                hasRecentCandidate = false;
+                                TapAccessibilityService.hideCandidateBox();
+                            }
                         }
                     }
                 }
@@ -154,13 +179,13 @@ public class ScreenCaptureService extends Service {
             } finally {
                 if (image != null) image.close();
             }
-        }, handler);
+        }, analysisHandler);
 
         virtualDisplay = projection.createVirtualDisplay(
                 "CardVisionCapture",
                 metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                imageReader.getSurface(), null, handler);
+                imageReader.getSurface(), null, analysisHandler);
 
         if (virtualDisplay == null) {
             throw new IllegalStateException("Could not create virtual display");
@@ -171,7 +196,7 @@ public class ScreenCaptureService extends Service {
     private void updateCaptureNotification(FrameAnalyzer.MatchResult result) {
         String status;
         if (!result.cardsFound) status = "Looking for BASE and YOUR CARD";
-        else if (result.candidateFound || (hasRecentCandidate && android.os.SystemClock.elapsedRealtime() - lastCandidateTime <= 1200)) status = "Possible match highlighted - please verify";
+        else if (result.candidateFound || (hasRecentCandidate && android.os.SystemClock.elapsedRealtime() - lastCandidateTime <= 2500)) status = "Possible match highlighted - please verify";
         else status = "Cards located; searching for shared symbol";
         Notification notification = new Notification.Builder(this, CHANNEL_ID)
                 .setContentTitle("CardVision AI is running")
@@ -195,6 +220,7 @@ public class ScreenCaptureService extends Service {
         if (stopping) return;
         stopping = true;
         hasRecentCandidate = false;
+        candidateStreak = 0;
         TapAccessibilityService.hideCandidateBox();
 
         if (virtualDisplay != null) {
@@ -205,6 +231,11 @@ public class ScreenCaptureService extends Service {
             imageReader.setOnImageAvailableListener(null, null);
             imageReader.close();
             imageReader = null;
+        }
+        if (analysisThread != null) {
+            analysisThread.quitSafely();
+            analysisThread = null;
+            analysisHandler = null;
         }
         MediaProjection old = projection;
         projection = null;
