@@ -53,7 +53,6 @@ public final class FrameProcessor {
         // Remove row padding; ImageReader commonly pads each row beyond width*4.
         byte[] packedRgba = new byte[width * height * 4];
         int rowPadding = rowStride - pixelStride * width;
-        int paddedWidth = width + Math.max(0, rowPadding / pixelStride);
         byte[] padded = new byte[rowStride * height];
         buffer.rewind();
         int bytesToRead = Math.min(buffer.remaining(), padded.length);
@@ -84,7 +83,24 @@ public final class FrameProcessor {
         Mat rgba = new Mat();
         try {
             Utils.bitmapToMat(scaled, rgba);
-            return FrameAnalyzer.analyze(rgba);
+            FrameAnalyzer.MatchResult scaledResult = FrameAnalyzer.analyze(rgba);
+
+            // Analyzer coordinates use the reduced image; accessibility taps need
+            // coordinates in the original display's pixel space.
+            float coordinateScale = width / (float) MAX_WIDTH;
+            android.graphics.PointF basePoint = scaledResult.basePoint == null ? null
+                    : new android.graphics.PointF(
+                            scaledResult.basePoint.x * coordinateScale,
+                            scaledResult.basePoint.y * coordinateScale);
+            android.graphics.PointF cardPoint = scaledResult.yourCardPoint == null ? null
+                    : new android.graphics.PointF(
+                            scaledResult.yourCardPoint.x * coordinateScale,
+                            scaledResult.yourCardPoint.y * coordinateScale);
+
+            return new FrameAnalyzer.MatchResult(
+                    scaledResult.cardsFound, scaledResult.candidateFound,
+                    basePoint, cardPoint, scaledResult.goodMatches,
+                    scaledResult.message);
         } finally {
             rgba.release();
             scaled.recycle();
