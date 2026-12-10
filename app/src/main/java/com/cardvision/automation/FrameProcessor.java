@@ -29,17 +29,17 @@ public final class FrameProcessor {
 
     public static FrameAnalyzer.MatchResult process(Image image) {
         if (image == null) {
-            return new FrameAnalyzer.MatchResult(false, false, null, null, 0,
+            return new FrameAnalyzer.MatchResult(false, false, null, null, 0, 0, 0,
                     "No frame received.");
         }
         if (!initialize()) {
-            return new FrameAnalyzer.MatchResult(false, false, null, null, 0,
+            return new FrameAnalyzer.MatchResult(false, false, null, null, 0, 0, 0,
                     "OpenCV initialization failed.");
         }
 
         Image.Plane[] planes = image.getPlanes();
         if (planes.length == 0) {
-            return new FrameAnalyzer.MatchResult(false, false, null, null, 0,
+            return new FrameAnalyzer.MatchResult(false, false, null, null, 0, 0, 0,
                     "Frame has no pixel plane.");
         }
 
@@ -99,8 +99,10 @@ public final class FrameProcessor {
 
             return new FrameAnalyzer.MatchResult(
                     scaledResult.cardsFound, scaledResult.candidateFound,
-                    basePoint, cardPoint, scaledResult.goodMatches,
-                    scaledResult.message);
+                    basePoint, cardPoint,
+                    scaledResult.candidateWidth * coordinateScale,
+                    scaledResult.candidateHeight * coordinateScale,
+                    scaledResult.goodMatches, scaledResult.message);
         } finally {
             rgba.release();
             scaled.recycle();
