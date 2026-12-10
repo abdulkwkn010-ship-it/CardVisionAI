@@ -42,6 +42,7 @@ public class ScreenCaptureService extends Service {
     private float pendingCandidateY;
     private long lastAnalysisTime;
     private long lastCandidateTime;
+    private long lastMissTime;
     private float lastCandidateX;
     private float lastCandidateY;
     private float lastCandidateWidth;
@@ -140,7 +141,7 @@ public class ScreenCaptureService extends Service {
                 image = reader.acquireLatestImage();
                 if (image != null) {
                     long now = android.os.SystemClock.elapsedRealtime();
-                    // Analyze at most 3 frames per second to limit heat and battery use.
+                    // Analyze at most 4 frames per second; skip queued frames when analysis is busy.
                     if (now - lastAnalysisTime >= 250) {
                         lastAnalysisTime = now;
                         FrameAnalyzer.MatchResult result = FrameProcessor.process(image);
@@ -167,18 +168,26 @@ public class ScreenCaptureService extends Service {
                                 lastCandidateWidth = pendingCandidateWidth;
                                 lastCandidateHeight = pendingCandidateHeight;
                                 lastCandidateTime = now;
+                                lastMissTime = 0;
                                 hasRecentCandidate = true;
                                 TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY,
                                         lastCandidateWidth, lastCandidateHeight);
                             }
                         } else {
-                            candidateStreak = 0;
-                            if (hasRecentCandidate && now - lastCandidateTime <= 2500) {
-                                // Hold briefly across transient misses; don't jump to unrelated regions.
+                            // A weak frame must not make a confirmed highlight flicker.
+                            // Retain it while the two card circles are still visible.
+                            if (lastMissTime == 0) lastMissTime = now;
+                            long missDuration = now - lastMissTime;
+                            boolean keepTarget = hasRecentCandidate
+                                    && ((result.cardsFound && missDuration <= 10000)
+                                    || (!result.cardsFound && missDuration <= 1800));
+                            if (keepTarget) {
                                 TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY,
                                         lastCandidateWidth, lastCandidateHeight);
                             } else {
                                 hasRecentCandidate = false;
+                                candidateStreak = 0;
+                                lastMissTime = 0;
                                 TapAccessibilityService.hideCandidateBox();
                             }
                         }
