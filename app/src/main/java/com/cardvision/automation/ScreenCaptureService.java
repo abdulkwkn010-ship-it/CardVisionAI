@@ -43,6 +43,7 @@ public class ScreenCaptureService extends Service {
     private long lastAnalysisTime;
     private long lastCandidateTime;
     private long lastMissTime;
+    private long confirmedFrameSignature;
     private float lastCandidateX;
     private float lastCandidateY;
     private float lastCandidateWidth;
@@ -148,6 +149,17 @@ public class ScreenCaptureService extends Service {
                         Log.i(TAG, result.message + " Features matched: " + result.goodMatches);
                         updateCaptureNotification(result);
 
+                        // Remove the previous round's highlight when the card layout changes.
+                        if (hasRecentCandidate && result.cardsFound
+                                && result.frameSignature != 0L
+                                && confirmedFrameSignature != 0L
+                                && Long.bitCount(result.frameSignature ^ confirmedFrameSignature) >= 8) {
+                            hasRecentCandidate = false;
+                            candidateStreak = 0;
+                            lastMissTime = 0;
+                            TapAccessibilityService.hideCandidateBox();
+                        }
+
                         if (result.candidateFound && result.yourCardPoint != null) {
                             float x = result.yourCardPoint.x;
                             float y = result.yourCardPoint.y;
@@ -169,6 +181,7 @@ public class ScreenCaptureService extends Service {
                                 lastCandidateHeight = pendingCandidateHeight;
                                 lastCandidateTime = now;
                                 lastMissTime = 0;
+                                confirmedFrameSignature = result.frameSignature;
                                 hasRecentCandidate = true;
                                 TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY,
                                         lastCandidateWidth, lastCandidateHeight);
@@ -179,8 +192,8 @@ public class ScreenCaptureService extends Service {
                             if (lastMissTime == 0) lastMissTime = now;
                             long missDuration = now - lastMissTime;
                             boolean keepTarget = hasRecentCandidate
-                                    && ((result.cardsFound && missDuration <= 10000)
-                                    || (!result.cardsFound && missDuration <= 1800));
+                                    && ((result.cardsFound && missDuration <= 700)
+                                    || (!result.cardsFound && missDuration <= 700));
                             if (keepTarget) {
                                 TapAccessibilityService.showCandidateBox(lastCandidateX, lastCandidateY,
                                         lastCandidateWidth, lastCandidateHeight);
